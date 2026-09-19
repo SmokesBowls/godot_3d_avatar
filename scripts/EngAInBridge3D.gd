@@ -41,6 +41,14 @@ const FROZEN_MODEL := "gpt-5.6-sol"
 # _compute_wait_timeout_sec()'s own doc. Not a const any more:
 # OS.get_environment() isn't a compile-time-foldable expression, so this
 # is resolved once in _ready(), before any player submission can occur.
+# 2026-09-18 correction: the two "Mailbox timeout after 180.0 seconds."
+# strings below were themselves still hardcoded literals, disconnected
+# from this var's real (dynamically computed) value — fixed to print
+# WAIT_TIMEOUT_SEC itself. Same day, hermes_session_adapter.py's local-
+# path MAX_HERMES_TIMEOUT_SECONDS default was changed to derive from
+# ENGAIN_CONTINUITY_PROVIDER_TIMEOUT_S (240.0) instead of its own
+# independent, smaller 180.0 default, for the identical reason this
+# fix's own history describes.
 var WAIT_TIMEOUT_SEC: float = 180.0
 const CALL_LIFETIME_SEC := 185.0
 const POLL_INTERVAL_SEC := 0.1
@@ -231,13 +239,13 @@ func _process(delta: float) -> void:
 		var capture_elapsed_sec := float(Time.get_ticks_msec() - _active_started_msec) / 1000.0
 		if _busy and capture_elapsed_sec >= WAIT_TIMEOUT_SEC:
 			_end_active_lifecycle()
-			_emit_err("Mailbox timeout after 180.0 seconds.")
+			_emit_err("Mailbox timeout after %.1f seconds." % WAIT_TIMEOUT_SEC)
 		return
 	if _busy:
 		var elapsed_sec := float(Time.get_ticks_msec() - _active_started_msec) / 1000.0
 		if elapsed_sec >= WAIT_TIMEOUT_SEC:
 			_end_active_lifecycle()
-			_emit_err("Mailbox timeout after 180.0 seconds.")
+			_emit_err("Mailbox timeout after %.1f seconds." % WAIT_TIMEOUT_SEC)
 	if _poll_accumulator_sec < POLL_INTERVAL_SEC:
 		return
 	_poll_accumulator_sec = fmod(_poll_accumulator_sec, POLL_INTERVAL_SEC)

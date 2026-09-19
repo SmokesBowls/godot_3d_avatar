@@ -73,7 +73,25 @@ MAX_HERMES_RESPONSE_CHARS = 262_144
 MAX_HERMES_CAPTURE_BYTES = 1_100_000
 MAX_HERMES_PROMPT_CHARS = 262_144
 MAX_JSON_DEPTH = 64
-MAX_HERMES_TIMEOUT_SECONDS = 180.0
+# Was an independently-chosen 180.0, never reconciled with the
+# continuity-dispatch path's own, already-widened provider-timeout
+# policy (below). A live turn that legitimately needs the same amount
+# of time the continuity path already grants (240.0s) was being
+# SIGKILLed by this path alone before it could answer. Deriving from
+# the same env var family makes this one policy, not two: an explicit
+# ENGAIN_HERMES_TIMEOUT still wins outright; absent that, this now
+# matches ENGAIN_CONTINUITY_PROVIDER_TIMEOUT_S's own default instead of
+# falling back to the smaller, pre-incident number.
+# ENGAIN_CONTINUITY_PROVIDER_TIMEOUT_S is named for the continuity path
+# specifically, not as a general "provider budget" setting -- reusing
+# it here is the minimal repair, not a config rename. Renaming it into
+# a properly general name is real cleanup debt, deliberately deferred.
+MAX_HERMES_TIMEOUT_SECONDS = float(
+    os.environ.get(
+        "ENGAIN_HERMES_TIMEOUT",
+        os.environ.get("ENGAIN_CONTINUITY_PROVIDER_TIMEOUT_S", "240.0"),
+    )
+)
 LISTENER_LEASE_SECONDS = 2.0
 DEFAULT_CALL_LIFETIME_SECONDS = 185.0
 DEFAULT_MAILBOX_ROOT = Path("/mnt/data-drive/engain-runtime-mailboxes")
@@ -2248,6 +2266,7 @@ class HermesSessionAdapter:
 
         request_id = "malformed_request"
         client_request_id = ""
+        call_id: str | None = None
         try:
             if len(original_bytes) > MAX_REQUEST_BYTES:
                 raise ValueError("request exceeds the safe size limit")
@@ -2265,6 +2284,16 @@ class HermesSessionAdapter:
                         raw_client_id.strip()
                     ):
                         client_request_id = raw_client_id.strip()
+                # Best-effort only: full call-contract validation (exact
+                # key set, expiry, etc.) happens in _validate_request()
+                # below. This only recovers a correlation id for the
+                # error response when validation fails partway through --
+                # never invented, only ever accepted when it already
+                # matches the invariant _validate_request() itself
+                # enforces (call_id == request_id).
+                raw_call_id = payload.get("call_id")
+                if isinstance(raw_call_id, str) and raw_call_id.strip() == request_id:
+                    call_id = request_id
             if request_id in self.processed_request_ids:
                 print(f"Ignored duplicate EngAIn request: {request_id}", flush=True)
                 return True
@@ -2279,6 +2308,7 @@ class HermesSessionAdapter:
                     "Current runtime perception could not be trusted.",
                     request_id,
                     client_request_id,
+                    call_id=call_id,
                     failure_code=exc.code,
                 )
             )
@@ -2301,6 +2331,7 @@ class HermesSessionAdapter:
                     "I could not read that request safely.",
                     request_id,
                     client_request_id,
+                    call_id=call_id,
                     failure_code="SCHEMA_INVALID",
                 )
             )
@@ -2319,6 +2350,7 @@ class HermesSessionAdapter:
                 "A prior interrupted attempt was blocked from replaying Hermes.",
                 request_id,
                 client_request_id,
+                call_id=validated.call_id if validated.has_call_contract else None,
                 perception=validated.perception,
                 failure_code="PROVIDER_FAILURE",
             )
@@ -2361,6 +2393,7 @@ class HermesSessionAdapter:
                     "Current runtime perception could not be prepared safely.",
                     request_id,
                     client_request_id,
+                    call_id=validated.call_id if validated.has_call_contract else None,
                     perception=validated.perception,
                     failure_code=(
                         exc.code
@@ -2386,6 +2419,7 @@ class HermesSessionAdapter:
                 "Another EngAIn body is currently speaking with Hermes. Please try again shortly.",
                 request_id,
                 client_request_id,
+                call_id=validated.call_id if validated.has_call_contract else None,
                 perception=validated.perception,
                 failure_code="SESSION_OCCUPIED",
             )
@@ -2401,6 +2435,7 @@ class HermesSessionAdapter:
                 "exclusive-claim protection.",
                 request_id,
                 client_request_id,
+                call_id=validated.call_id if validated.has_call_contract else None,
                 perception=validated.perception,
                 failure_code="PRESENCE_AUTHORITY_UNAVAILABLE",
             )
@@ -2466,6 +2501,7 @@ class HermesSessionAdapter:
                 "Hermes timed out. The dragon is still here; please try again.",
                 request_id,
                 client_request_id,
+                call_id=validated.call_id if validated.has_call_contract else None,
                 perception=validated.perception,
                 failure_code="PROVIDER_TIMEOUT",
             )
@@ -2475,6 +2511,7 @@ class HermesSessionAdapter:
                 "EngAIn's shared continuity authority could not answer.",
                 request_id,
                 client_request_id,
+                call_id=validated.call_id if validated.has_call_contract else None,
                 perception=validated.perception,
                 failure_code=exc.code or "ENGAIN_CONTINUITY_UNAVAILABLE",
             )
@@ -2484,6 +2521,7 @@ class HermesSessionAdapter:
                 "Hermes could not answer safely. Please try again.",
                 request_id,
                 client_request_id,
+                call_id=validated.call_id if validated.has_call_contract else None,
                 perception=validated.perception,
                 failure_code="PROVIDER_FAILURE",
             )

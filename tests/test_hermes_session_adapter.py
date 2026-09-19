@@ -331,7 +331,11 @@ def test_adapter_config_owns_project_local_mailboxes_state_and_capture_root(
     assert config.response_file == tmp_path.resolve() / "engain_response.json"
     assert config.state_file == tmp_path.resolve() / ".godot/engain_hermes_session.json"
     assert config.snapshot_root == tmp_path.resolve() / "snapshots"
-    assert config.timeout_seconds == 180.0
+    # Default timeout policy is covered by the dedicated
+    # test_timeout_policy_* tests; this only confirms the config field
+    # itself still tracks MAX_HERMES_TIMEOUT_SECONDS, whatever that
+    # currently resolves to in this process's environment.
+    assert config.timeout_seconds == module.MAX_HERMES_TIMEOUT_SECONDS
     assert config.profile == HERMES_PROFILE
 
 
@@ -712,9 +716,11 @@ def test_process_once_emits_contract_exact_read_only_correlated_response(
 def test_timeout_defaults_and_failure_response_are_bounded_observation_only(
     tmp_path: Path,
 ) -> None:
+    # Timeout *policy* (what the default resolves to, and from where) is
+    # covered by the dedicated test_timeout_policy_* tests below, which
+    # control the environment explicitly via reload. This test only
+    # covers _error_response()'s own shape/bounding behavior.
     module = _adapter_module()
-    assert module.MAX_HERMES_TIMEOUT_SECONDS == 180.0
-    assert module.parse_args([]).timeout == 180.0
     adapter = _adapter(tmp_path)
     validated = adapter._validate_request(
         _build_request(tmp_path), validation_time=CAPTURED_AT + 1.0
@@ -758,6 +764,11 @@ def test_hard_correlation_rejection_skips_provider_and_reports_stable_code(
     assert response["entropy_impact"] == 0.0
     assert response["perception_result"]["effective_state"] == "rejected"
     assert response["perception_result"]["failure_code"] == "CLIENT_REQUEST_ID_MISMATCH"
+    # Legacy (no call_id/expires_at) request schema: the response must
+    # still omit the call_id key entirely, not merely set it to null --
+    # this is the pre-existing, correct behavior the call_id fix must
+    # not regress.
+    assert "call_id" not in response
     assert response["perception_result"]["viewport_image_attached"] is False
 
 
@@ -991,3 +1002,206 @@ def test_extract_editor_directive_passthrough_when_no_marker(tmp_path: Path) -> 
     }
     result = adapter._extract_editor_directive(dict(safe_response))
     assert result == safe_response
+
+
+# --- 2026-09-18 fix: MAX_HERMES_TIMEOUT_SECONDS policy + error-response
+# call_id correlation (09-18-2026-hermes-timeout-and-correlation-fix-plan.md
+# in engain-avatar-audit) ---------------------------------------------------
+
+
+def _fresh_adapter_module_with_env(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str | None]
+) -> ModuleType:
+    """Loads an independent copy of hermes_session_adapter.py under the
+    given environment, WITHOUT touching sys.modules or the single shared
+    module object _adapter_module() returns everywhere else in this suite.
+
+    importlib.reload() was tried first and reverted: it mutates the
+    shared module object in place, which redefines its classes (new
+    identity per reload) -- any other already-imported test file holding
+    a reference to the pre-reload HermesAdapterError/etc. then fails its
+    own isinstance/except checks. Observed directly: reloading here made
+    test_presence_authority_integration.py's
+    test_prepare_fails_closed_when_authority_unreachable_and_compat_disabled
+    fail, with the right exception raised but not caught, only when run
+    in the same pytest session as these tests. A wholly separate module
+    object, never registered in sys.modules, can't collide with anything.
+    """
+    monkeypatch.delenv("ENGAIN_HERMES_TIMEOUT", raising=False)
+    monkeypatch.delenv("ENGAIN_CONTINUITY_PROVIDER_TIMEOUT_S", raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    probe_name = "hermes_session_adapter_timeout_policy_probe"
+    spec = importlib.util.spec_from_file_location(
+        probe_name, PROJECT_ROOT / "hermes_session_adapter.py"
+    )
+    assert spec is not None and spec.loader is not None
+    fresh_module = importlib.util.module_from_spec(spec)
+    # dataclasses' own field-type resolution looks the class's module up
+    # by name in sys.modules (dataclasses.py's _is_type); it must be
+    # registered under its own distinct key before exec_module() runs the
+    # @dataclass-decorated AdapterConfig, or that lookup returns None and
+    # crashes. Removed again immediately after -- this key is never the
+    # real "hermes_session_adapter" name, so it can't shadow or be
+    # shadowed by the shared module the rest of the suite uses.
+    sys.modules[probe_name] = fresh_module
+    try:
+        spec.loader.exec_module(fresh_module)
+    finally:
+        del sys.modules[probe_name]
+    return fresh_module
+
+
+def test_timeout_policy_defaults_to_continuity_provider_budget_when_unset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With no override at all, the local (non-continuity) Hermes subprocess
+    timeout must inherit the SAME policy value the continuity-dispatch path
+    already uses (240.0s) -- not fall back to its own smaller, pre-incident
+    180.0s, which is exactly what SIGKILLed the 2026-09-18 live test before
+    it could answer."""
+    fresh_module = _fresh_adapter_module_with_env(monkeypatch, {})
+    assert fresh_module.MAX_HERMES_TIMEOUT_SECONDS == 240.0
+    assert fresh_module.parse_args([]).timeout == 240.0
+
+
+def test_timeout_policy_honors_explicit_engain_hermes_timeout_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An explicit ENGAIN_HERMES_TIMEOUT must still win outright, exactly as
+    it already did before this fix -- this is not a behavior change."""
+    fresh_module = _fresh_adapter_module_with_env(
+        monkeypatch, {"ENGAIN_HERMES_TIMEOUT": "99.0"}
+    )
+    assert fresh_module.MAX_HERMES_TIMEOUT_SECONDS == 99.0
+    assert fresh_module.parse_args([]).timeout == 99.0
+
+
+def test_timeout_policy_derives_from_continuity_provider_budget_when_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Absent an explicit ENGAIN_HERMES_TIMEOUT, the local path must track
+    whatever the continuity path's own provider-timeout policy is set to,
+    not a second, independent number -- this is the "one policy, not two"
+    requirement from the fix plan."""
+    fresh_module = _fresh_adapter_module_with_env(
+        monkeypatch, {"ENGAIN_CONTINUITY_PROVIDER_TIMEOUT_S": "333.0"}
+    )
+    assert fresh_module.MAX_HERMES_TIMEOUT_SECONDS == 333.0
+
+
+def _build_request_with_call_contract(project_dir: Path) -> dict[str, object]:
+    """The CURRENT (call_id/expires_at-bearing) mailbox request schema --
+    what EngAInBridge3D.gd's real _build_mailbox_request() actually sends,
+    unlike _build_request()'s deliberately-legacy 5-key fixture above."""
+    payload = _build_request(project_dir)
+    payload["call_id"] = REQUEST_ID
+    payload["expires_at"] = None
+    return payload
+
+
+def _timeout_director(module: ModuleType) -> Any:
+    class _TimeoutDirector:
+        def process_player_input(
+            self, player_input: str, game_state: dict[str, object]
+        ) -> dict[str, str]:
+            raise module.HermesTimeoutError("Hermes timed out after 240 seconds")
+
+    return _TimeoutDirector()
+
+
+def test_process_once_timeout_error_response_preserves_call_id(
+    tmp_path: Path,
+) -> None:
+    """The exact defect the 2026-09-18 live test hit: a real HermesTimeoutError
+    must still produce a response Dragon's _validate_correlated_response()
+    can accept -- which requires the call_id key to survive into the written
+    response.json, not just a good narrative_response string."""
+    module = _adapter_module()
+    config = module.AdapterConfig(project_dir=tmp_path)
+    adapter = module.HermesSessionAdapter(config, director_bridge=object())
+    adapter.director_bridge = _timeout_director(module)
+    state_path = tmp_path / ".godot/engain_hermes_session.json"
+    state_path.parent.mkdir(parents=True)
+    state_path.write_text(json.dumps(_valid_session_state()))
+    adapter.prepare()
+    payload = _build_request_with_call_contract(tmp_path)
+    _retime_request(tmp_path, payload)
+    config.request_file.write_text(json.dumps(payload))
+
+    assert adapter.process_once() is True
+    response = json.loads(config.response_file.read_text())
+    assert response["call_id"] == REQUEST_ID
+    assert response["request_id"] == REQUEST_ID
+    assert response["client_request_id"] == CLIENT_REQUEST_ID
+    assert response["action_type"] == "OBSERVATION"
+    assert response["state_changes"] == {}
+    assert response["entropy_impact"] == 0.0
+    assert (
+        response["narrative_response"]
+        == "Hermes timed out. The dragon is still here; please try again."
+    )
+    assert response["perception_result"]["failure_code"] == "PROVIDER_TIMEOUT"
+
+
+def test_schema_invalid_error_response_preserves_call_id_when_recoverable(
+    tmp_path: Path,
+) -> None:
+    """A request that fails validation partway through (here:
+    COMPANION_REF_INVALID, raised well after call_id is already known to be
+    well-formed and matching request_id) must still correlate -- the manual
+    pre-parse in _process_claimed_request()'s except branches has to recover
+    call_id the same way _validate_request() itself does, not just
+    request_id/client_request_id."""
+    module = _adapter_module()
+    adapter = _adapter(tmp_path)
+    payload = _build_request_with_call_contract(tmp_path)
+    payload["additional_context"]["companion_ref"] = "not_hermes_b"
+    _retime_request(tmp_path, payload)
+    adapter.config.request_file.write_text(json.dumps(payload))
+
+    assert adapter.process_once() is True
+    response = json.loads(adapter.config.response_file.read_text())
+    assert response["call_id"] == REQUEST_ID
+    assert response["request_id"] == REQUEST_ID
+    assert response["perception_result"]["failure_code"] == "COMPANION_REF_INVALID"
+
+
+def test_dragon_accepts_correlated_timeout_error_response() -> None:
+    """The GDScript-side half of the same proof: exactly what
+    _validate_correlated_response() requires from a response dict, given
+    the fixed adapter now supplies a real call_id. Exercised here via the
+    same exact-key-set contract EngAInBridge3D.gd enforces (RESPONSE_SCHEMA),
+    not by invoking Godot -- see
+    tests/test_engainbridge3d_wait_timeout.gd for the real headless-Godot
+    half of this fix's regression coverage (diagnostic string + call_id
+    acceptance)."""
+    module = _adapter_module()
+    RESPONSE_SCHEMA = {
+        "call_id",
+        "request_id",
+        "client_request_id",
+        "narrative_response",
+        "action_type",
+        "state_changes",
+        "director_analysis",
+        "reasoning",
+        "entropy_impact",
+        "timestamp",
+        "provider_session_ref",
+        "perception_result",
+    }
+    adapter = _adapter(Path("/tmp"))
+    response = adapter._error_response(
+        "Hermes timed out. The dragon is still here; please try again.",
+        REQUEST_ID,
+        CLIENT_REQUEST_ID,
+        call_id=REQUEST_ID,
+        failure_code="PROVIDER_TIMEOUT",
+    )
+    assert set(response) == RESPONSE_SCHEMA
+    assert response["call_id"] == REQUEST_ID
+    assert response["narrative_response"].strip() != ""
+    assert response["action_type"] == "OBSERVATION"
+    assert response["state_changes"] == {}
+    assert response["entropy_impact"] == 0.0
