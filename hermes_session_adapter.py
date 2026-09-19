@@ -1891,6 +1891,27 @@ class HermesSessionAdapter:
             # publishing it again here would just duplicate it.
             reply = str(engain_result.get("response", "")).strip()
             if reply:
+                # 2026-09-19 fix: this reaction can itself contain an
+                # [EDITOR_REQUEST] block (Dragon asking for a follow-up
+                # after an incomplete report) — reuse the exact same
+                # extraction/publication path a real player turn already
+                # uses (_extract_editor_directive() ->
+                # _publish_dragon_directive() -> the same
+                # dragon_request.v1 outbox, the same Editor Tool, the
+                # same authorization/staging lane) rather than letting it
+                # sit as inert display-only text. parent_message_id is
+                # this coordination report's own message_id — no
+                # player-issued client_request_id exists for a turn no
+                # player triggered, and this keeps the follow-up request
+                # traceable back to the report that prompted it.
+                extracted = self._extract_editor_directive(
+                    {
+                        "narrative_response": reply,
+                        "client_request_id": coordination_report.get("message_id", ""),
+                    }
+                )
+                reply = str(extracted.get("narrative_response", "")).strip()
+            if reply:
                 self._publish_tool_event("dragon", reply)
         except engain_continuity_client.EngAinContinuityError as exc:
             print(

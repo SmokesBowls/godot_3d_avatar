@@ -601,6 +601,145 @@ def test_one_report_retried_three_times_produces_exactly_one_tool_event(
     assert events[0]["text"].startswith("Request dragonreq_test: DONE")
 
 
+# --- 2026-09-19 fix: no-player-turn coordination dispatch now reuses the
+# same _extract_editor_directive()/_publish_dragon_directive() path a real
+# player turn already uses, instead of letting a follow-up [EDITOR_REQUEST]
+# sit as inert display-only text (engain-avatar-audit's
+# 09-19-2026-second-editor-request-never-left-dragon.md) -----------------
+
+
+def test_no_player_turn_reaction_without_editor_request_publishes_nothing(
+    tmp_path, monkeypatch, fake_dispatch_server
+):
+    """An ordinary reaction with no [EDITOR_REQUEST] block (the existing,
+    already-covered tower-completion case) must not publish anything to
+    the outbox -- confirms the new extraction step is a no-op when there
+    is nothing to extract."""
+    base_url, handler = fake_dispatch_server
+    handler.response_builder = staticmethod(
+        lambda body: (200, {
+            "session_id": body.get("shared_session_id"),
+            "origin_body": body.get("origin_body"),
+            "actor": body.get("provider_id"),
+            "response": "The tower now stands ready.",
+            "turn_id": 9,
+        })
+    )
+    monkeypatch.setenv(COMPAT_ENV, "1")
+    monkeypatch.setenv("ENGAIN_CONTINUITY_DISPATCH", "1")
+    monkeypatch.setenv("ENGAIN_CONTINUITY_SHARED_SESSION_ID", "shared-no-followup-test")
+    adapter, director = _prepared_adapter(tmp_path)
+    _write_editor_report(adapter.config, message_id="MSG_NO_FOLLOWUP_1")
+    adapter.prepare()
+
+    completed = adapter.process_once()
+    assert completed is True
+
+    assert list(adapter.config.coordination_outbox_dir.glob("*.json")) == []
+    events = _read_tool_events(adapter.config)
+    assert events[-1]["kind"] == "dragon"
+    assert events[-1]["text"] == "The tower now stands ready."
+
+
+def test_no_player_turn_reaction_with_editor_request_publishes_exactly_one_followup(
+    tmp_path, monkeypatch, fake_dispatch_server
+):
+    """The exact gap this fix closes: Dragon's reaction to an incomplete
+    coordination report can itself contain a follow-up [EDITOR_REQUEST].
+    It must reach the outbox as a real engain.dragon_request.v1 file --
+    the same discovery mechanism hermes_dock.gd's list_pending_dragon_
+    requests() already uses -- and the displayed [DRAGON] text must have
+    the transport block stripped, exactly like the player-turn path."""
+    base_url, handler = fake_dispatch_server
+    handler.response_builder = staticmethod(
+        lambda body: (200, {
+            "session_id": body.get("shared_session_id"),
+            "origin_body": body.get("origin_body"),
+            "actor": body.get("provider_id"),
+            "response": (
+                "The first report didn't include findings.\n\n"
+                "[EDITOR_REQUEST]\n"
+                "Request ID: read_first_scene_followup_01. Re-run the read-only "
+                "lookup and return the missing findings.\n"
+                "[/EDITOR_REQUEST]"
+            ),
+            "turn_id": 10,
+        })
+    )
+    monkeypatch.setenv(COMPAT_ENV, "1")
+    monkeypatch.setenv("ENGAIN_CONTINUITY_DISPATCH", "1")
+    monkeypatch.setenv("ENGAIN_CONTINUITY_SHARED_SESSION_ID", "shared-followup-test")
+    adapter, director = _prepared_adapter(tmp_path)
+    _write_editor_report(adapter.config, message_id="MSG_FOLLOWUP_1")
+    adapter.prepare()
+
+    completed = adapter.process_once()
+    assert completed is True
+
+    outbox_files = list(adapter.config.coordination_outbox_dir.glob("*.json"))
+    assert len(outbox_files) == 1
+    published = json.loads(outbox_files[0].read_text())
+    assert published["schema"] == "engain.dragon_request.v1"
+    assert published["source"] == "dragon3d"
+    assert published["destination"] == "editor"
+    assert "Request ID: read_first_scene_followup_01" in published["body"]
+    # Traceable back to the report that prompted this follow-up -- no
+    # player-issued client_request_id exists for a turn no player
+    # triggered.
+    assert published["parent_message_id"] == "MSG_FOLLOWUP_1"
+
+    events = _read_tool_events(adapter.config)
+    assert events[-1]["kind"] == "dragon"
+    assert "[EDITOR_REQUEST]" not in events[-1]["text"]
+    assert events[-1]["text"] == "The first report didn't include findings."
+
+
+def test_no_player_turn_mutation_shaped_followup_enters_the_normal_outbox_lane(
+    tmp_path, monkeypatch, fake_dispatch_server
+):
+    """A build/mutation-shaped follow-up publishes through the exact same
+    dragon_request.v1 seam as a read-only one -- nothing here branches on
+    body content, so the existing Editor-side authorization/staging gate
+    (hermes_dock.gd's Execute button) still governs it exactly as it
+    would for any other dragon_request, regardless of which kind of
+    coordination-driven turn produced it."""
+    base_url, handler = fake_dispatch_server
+    handler.response_builder = staticmethod(
+        lambda body: (200, {
+            "session_id": body.get("shared_session_id"),
+            "origin_body": body.get("origin_body"),
+            "actor": body.get("provider_id"),
+            "response": (
+                "[EDITOR_REQUEST]\n"
+                "Request ID: build_followup_beacon_01. Create a beacon scene.\n"
+                "[/EDITOR_REQUEST]"
+            ),
+            "turn_id": 11,
+        })
+    )
+    monkeypatch.setenv(COMPAT_ENV, "1")
+    monkeypatch.setenv("ENGAIN_CONTINUITY_DISPATCH", "1")
+    monkeypatch.setenv("ENGAIN_CONTINUITY_SHARED_SESSION_ID", "shared-mutation-followup-test")
+    adapter, director = _prepared_adapter(tmp_path)
+    _write_editor_report(adapter.config, message_id="MSG_MUTATION_FOLLOWUP_1")
+    adapter.prepare()
+
+    completed = adapter.process_once()
+    assert completed is True
+
+    outbox_files = list(adapter.config.coordination_outbox_dir.glob("*.json"))
+    assert len(outbox_files) == 1
+    published = json.loads(outbox_files[0].read_text())
+    assert published["schema"] == "engain.dragon_request.v1"
+    assert "Request ID: build_followup_beacon_01" in published["body"]
+    # Same shape, same fields, same destination as the read-only
+    # follow-up above -- no special "mutation" envelope exists to bypass.
+    assert set(published.keys()) == {
+        "schema", "message_id", "parent_message_id", "source", "destination",
+        "body", "created_at",
+    }
+
+
 def test_two_different_report_message_ids_each_publish_their_own_tool_event(
     tmp_path, monkeypatch, fake_dispatch_server
 ):
