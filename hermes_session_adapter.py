@@ -157,6 +157,12 @@ EDITOR_REPORT_KEYS = frozenset(
         "validation_result",
         "runtime_result",
         "body",
+        # 2026-09-19: the Editor session's own real response text,
+        # independent of files_created/modified/deleted and
+        # execution_summary -- those describe mutation counts only and
+        # are meaningless for a read-only investigation that makes zero
+        # file changes. null when the Editor produced no free text.
+        "result_text",
     }
 )
 MAX_EDITOR_REPORT_BYTES = 262_144
@@ -2020,6 +2026,9 @@ class HermesSessionAdapter:
         for dict_field in ("validation_result", "runtime_result"):
             if not isinstance(payload.get(dict_field), dict):
                 return None
+        result_text = payload.get("result_text")
+        if result_text is not None and not isinstance(result_text, str):
+            return None
         return payload
 
     def _dispose_coordination_report(

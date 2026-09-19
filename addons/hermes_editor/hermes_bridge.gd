@@ -1026,6 +1026,19 @@ static func build_editor_report(dragon_request: Dictionary, edit_result: Diction
 	if not errors.is_empty() and succeeded:
 		body += " (%d error(s) found during validation)" % errors.size()
 
+	# execution_summary/body only ever describe file-mutation counts --
+	# accurate for edit/build requests, but meaningless for a read-only
+	# investigation that legitimately makes zero file changes (e.g. "use
+	# the EngAIn doors and tell me what's in scene 1"). The Editor
+	# session's own real response text was previously read only by
+	# extract_task_disposition() above to classify completed/not-
+	# completed; its content never reached the outgoing report at all.
+	# result_text preserves it, independent of files_created/modified/
+	# deleted and execution_summary, which keep their exact prior
+	# meaning and values for existing mutation-flow consumers.
+	var raw_response := String(edit_result.get("response", "")).strip_edges()
+	var result_text: Variant = raw_response if not raw_response.is_empty() else null
+
 	var report := {
 		"schema": EDITOR_REPORT_SCHEMA_ID,
 		"message_id": message_id,
@@ -1046,6 +1059,7 @@ static func build_editor_report(dragon_request: Dictionary, edit_result: Diction
 		"validation_result": validation_result,
 		"runtime_result": {"status": "not_checked"},
 		"body": body,
+		"result_text": result_text,
 	}
 	return report
 

@@ -776,7 +776,11 @@ def test_hard_correlation_rejection_skips_provider_and_reports_stable_code(
 
 
 def _write_editor_report(
-    config: Any, *, message_id: str = "MSG_TEST_1", attempt: int = 0
+    config: Any,
+    *,
+    message_id: str = "MSG_TEST_1",
+    attempt: int = 0,
+    result_text: str | None = None,
 ) -> Path:
     module = _adapter_module()
     config.coordination_inbox_dir.mkdir(parents=True, exist_ok=True)
@@ -800,6 +804,7 @@ def _write_editor_report(
         "validation_result": {"status": "not_checked", "checks": []},
         "runtime_result": {"status": "not_checked"},
         "body": "Edit applied.",
+        "result_text": result_text,
     }
     path = config.coordination_inbox_dir / f"editor_report.{message_id}.attempt{attempt}.json"
     path.write_text(json.dumps(report))
@@ -894,6 +899,78 @@ def test_coordination_report_success_moves_to_consumed_unchanged(tmp_path: Path)
     assert consumed_path.read_bytes() == original_bytes  # payload never mutated, only relocated
 
 
+def test_coordination_report_with_result_text_is_claimed_and_read_back_intact(
+    tmp_path: Path,
+) -> None:
+    """2026-09-19 fix: result_text carries the Editor session's real
+    free-text response for a read-only/informational request,
+    independent of files_created/modified/deleted and execution_summary
+    (which only ever describe mutation counts)."""
+    adapter = _adapter(tmp_path)
+    _write_editor_report(
+        adapter.config,
+        message_id="MSGH",
+        result_text="Scene 1 contains a lantern-lit dock and two figures.",
+    )
+
+    claim = adapter._claim_coordination_report()
+    assert claim is not None
+    claimed_path, _basename, _attempt = claim
+    report = adapter._read_coordination_report(claimed_path)
+    assert report is not None
+    assert report["result_text"] == "Scene 1 contains a lantern-lit dock and two figures."
+
+
+def test_coordination_report_null_result_text_is_accepted(tmp_path: Path) -> None:
+    """The still-most-common shape: an ordinary mutation report where the
+    Editor produced no separate free text. Must keep working exactly as
+    before this fix."""
+    adapter = _adapter(tmp_path)
+    _write_editor_report(adapter.config, message_id="MSGI", result_text=None)
+
+    claim = adapter._claim_coordination_report()
+    assert claim is not None
+    claimed_path, _basename, _attempt = claim
+    report = adapter._read_coordination_report(claimed_path)
+    assert report is not None
+    assert report["result_text"] is None
+
+
+def test_coordination_report_non_string_result_text_is_rejected(tmp_path: Path) -> None:
+    adapter = _adapter(tmp_path)
+    adapter.config.coordination_inbox_dir.mkdir(parents=True, exist_ok=True)
+    module = _adapter_module()
+    bad_report = {
+        "schema": module.EDITOR_REPORT_SCHEMA_ID,
+        "message_id": "MSGJ",
+        "parent_message_id": "dragonreq_test",
+        "source": "editor",
+        "destination": "dragon3d",
+        "kind": "edit_report",
+        "created_at": time.time(),
+        "edit_id": "20260830_000000_test",
+        "edit_receipt_state": "CONSUMED",
+        "status": "applied",
+        "files_created": [],
+        "files_modified": [],
+        "files_deleted": [],
+        "execution_summary": "Created 0 file(s), modified 0 file(s), deleted 0 file(s).",
+        "errors": [],
+        "warnings": [],
+        "validation_result": {"status": "not_checked", "checks": []},
+        "runtime_result": {"status": "not_checked"},
+        "body": "Created 0 file(s), modified 0 file(s), deleted 0 file(s).",
+        "result_text": 12345,  # non-string, must be rejected
+    }
+    bad_path = adapter.config.coordination_inbox_dir / "editor_report.MSGJ.attempt0.json"
+    bad_path.write_text(json.dumps(bad_report))
+
+    claim = adapter._claim_coordination_report()
+    assert claim is not None
+    claimed_path, _basename, _attempt = claim
+    assert adapter._read_coordination_report(claimed_path) is None
+
+
 def test_format_tool_completion_text_reflects_real_success_fields() -> None:
     """Corrected 2026-09-12: the [TOOL] line must be built from the real
     report, never a canned "Proposal complete" string."""
@@ -949,6 +1026,30 @@ def test_format_messages_includes_labeled_coordination_report_when_pending(tmp_p
     encoded_line = next(line for line in prompt.split("\n") if line.startswith(marker))
     decoded = json.loads(base64.b64decode(encoded_line[len(marker) :]).decode("utf-8"))
     assert decoded == report
+
+
+def test_format_messages_coordination_report_json_includes_result_text(
+    tmp_path: Path,
+) -> None:
+    """Confirms _format_messages() needs no direct change for this fix:
+    it already serializes the whole pending_coordination dict verbatim,
+    so result_text reaches Dragon's prompt automatically once it
+    survives _read_coordination_report()'s validation."""
+    adapter = _adapter(tmp_path)
+    report = {
+        "schema": _adapter_module().EDITOR_REPORT_SCHEMA_ID,
+        "message_id": "MSGK",
+        "body": "Created 0 file(s), modified 0 file(s), deleted 0 file(s).",
+        "result_text": "Scene 1 contains a lantern-lit dock and two figures.",
+    }
+    adapter.client.pending_coordination = report
+    prompt = adapter.client._format_messages(
+        [{"role": "user", "content": "hello"}]
+    )
+    marker = "EDITOR_REPORT_JSON_BASE64="
+    encoded_line = next(line for line in prompt.split("\n") if line.startswith(marker))
+    decoded = json.loads(base64.b64decode(encoded_line[len(marker) :]).decode("utf-8"))
+    assert decoded["result_text"] == "Scene 1 contains a lantern-lit dock and two figures."
 
 
 def test_format_messages_omits_coordination_report_when_absent(tmp_path: Path) -> None:

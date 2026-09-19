@@ -38,6 +38,7 @@ func _init() -> void:
 	_check_end_to_end_fingerprint_audit_against_a_real_repo()
 	_check_coordination_lane()
 	_check_task_disposition_correction()
+	_check_result_text_preservation()
 
 	if _failures == 0:
 		print("ALL CHECKS PASSED")
@@ -698,4 +699,82 @@ func _check_task_disposition_correction() -> void:
 	_assert(
 		refused_disposition.get("disposition") == "not_completed",
 		"REFUSED is recognized as an equivalent explicit non-completion marker, same as BLOCKED: got %s" % [refused_disposition]
+	)
+
+
+## 2026-09-19 fix (09-19-2026-editor-report-informational-result-fix-plan.md,
+## engain-avatar-audit): execution_summary/body only ever describe file-
+## mutation counts, which is meaningless for a read-only investigation
+## that legitimately makes zero file changes. result_text preserves the
+## Editor session's real free-text response independent of those fields.
+func _check_result_text_preservation() -> void:
+	print("== 2026-09-19 fix: result_text preserves informational Editor responses ==")
+
+	var dragon_request := {"message_id": "dragonreq_result_text_test"}
+
+	# 1. A read-only investigation: zero file changes, real findings text.
+	#    execution_summary must stay exactly what it already was; result_text
+	#    must carry the findings.
+	var info_result := {
+		"success": true,
+		"response": "Scene 1 contains a lantern-lit dock and two figures.",
+		"live_tree_changes": PackedStringArray(),
+		"edit_id": "20260919_test_informational",
+		"edit_receipt_state": "AVAILABLE",
+	}
+	var info_report := HermesBridgeScript.build_editor_report(dragon_request, info_result)
+	_assert(
+		info_report.get("result_text") == "Scene 1 contains a lantern-lit dock and two figures.",
+		"informational report carries the Editor's real response in result_text: got %s" % [info_report.get("result_text")]
+	)
+	_assert(
+		info_report.get("execution_summary") == "Created 0 file(s), modified 0 file(s), deleted 0 file(s).",
+		"execution_summary keeps its exact prior mutation-count meaning, unaffected by result_text: got %s" % [info_report.get("execution_summary")]
+	)
+	_assert(
+		info_report.get("status") == "applied",
+		"a successful zero-mutation informational turn is still reported as applied: got %s" % [info_report.get("status")]
+	)
+
+	# 2. An ordinary mutation report where the Editor's own response was
+	#    empty/whitespace-only -- result_text must be null, not an empty
+	#    string, matching the existing mutation-flow fixtures' shape.
+	var mutation_result := {
+		"success": true,
+		"response": "   ",
+		"live_tree_changes": PackedStringArray(["modified: scripts/DragonAvatar3D.gd"]),
+		"edit_id": "20260919_test_mutation_no_text",
+		"edit_receipt_state": "AVAILABLE",
+	}
+	var mutation_report := HermesBridgeScript.build_editor_report(dragon_request, mutation_result)
+	_assert(
+		mutation_report.get("result_text") == null,
+		"mutation report with no real Editor response text gets a null result_text, not an empty string: got %s" % [mutation_report.get("result_text")]
+	)
+	_assert(
+		mutation_report.get("files_modified") == ["res://scripts/DragonAvatar3D.gd"],
+		"mutation report's files_modified is unaffected by the result_text field"
+	)
+
+	# 3. A mutation report where the Editor's response ALSO contained real
+	#    narrative text -- proves the two fields are independent, not
+	#    mutually exclusive.
+	var mutation_with_text_result := {
+		"success": true,
+		"response": "Done -- created the beacon and hooked it up as requested.",
+		"live_tree_changes": PackedStringArray(["modified: scripts/DragonAvatar3D.gd", "created: scenes/Beacon.tscn"]),
+		"edit_id": "20260919_test_mutation_with_text",
+		"edit_receipt_state": "AVAILABLE",
+	}
+	var mutation_with_text_report := HermesBridgeScript.build_editor_report(dragon_request, mutation_with_text_result)
+	_assert(
+		mutation_with_text_report.get("result_text") == "Done -- created the beacon and hooked it up as requested.",
+		"mutation report ALSO carries result_text when the Editor's response had real text: got %s" % [mutation_with_text_report.get("result_text")]
+	)
+	_assert(
+		mutation_with_text_report.get("files_modified") == ["res://scripts/DragonAvatar3D.gd"]
+		and mutation_with_text_report.get("files_created") == ["res://scenes/Beacon.tscn"],
+		"result_text presence does not change file-change reporting: got modified=%s created=%s" % [
+			mutation_with_text_report.get("files_modified"), mutation_with_text_report.get("files_created")
+		]
 	)
