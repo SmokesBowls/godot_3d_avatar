@@ -110,6 +110,9 @@ def resolve_status(engain_root: Path, source: Path) -> dict:
             "ingestion_status": "not_ingested",
             "chapter_id": None,
             "scene_count": None,
+            "boundary_method": None,
+            "authority_state": None,
+            "authored_scene_boundaries_proven": None,
             "collision": None,
             "warning": None,
         }
@@ -121,6 +124,9 @@ def resolve_status(engain_root: Path, source: Path) -> dict:
             "ingestion_status": "not_ingested",
             "chapter_id": None,
             "scene_count": None,
+            "boundary_method": None,
+            "authority_state": None,
+            "authored_scene_boundaries_proven": None,
             "collision": None,
             "warning": (
                 f"Existing Pass A artifact at {passA_path} could not be "
@@ -134,6 +140,9 @@ def resolve_status(engain_root: Path, source: Path) -> dict:
             "ingestion_status": "stem_collision",
             "chapter_id": None,
             "scene_count": None,
+            "boundary_method": None,
+            "authority_state": None,
+            "authored_scene_boundaries_proven": None,
             "collision": {
                 "expected_artifact": rel_to_stageroom(passA_path, engain_root),
                 "conflicting_source": recorded_source,
@@ -148,6 +157,9 @@ def resolve_status(engain_root: Path, source: Path) -> dict:
 
     chapter_id = passA_data.get("chapter_id")
     scene_count = None
+    boundary_method = None
+    authority_state = None
+    authored_scene_boundaries_proven = None
     if chapter_id:
         index_path = (
             chapterroom_root(engain_root)
@@ -159,6 +171,19 @@ def resolve_status(engain_root: Path, source: Path) -> dict:
             try:
                 index_data = json.loads(index_path.read_text(encoding="utf-8"))
                 scene_count = index_data.get("scene_count")
+                # 2026-09-19 door-visibility fix (engain-avatar-audit's
+                # 09-19-2026-engain-door-contract-amendment-authored-
+                # boundary-provenance.md): scene_packets_index.json has
+                # carried these three fields since passC_scene_packet_
+                # writer.py was written -- they were simply never read
+                # here. No new inference: this is the same authority_
+                # state/boundary_method/authored_scene_boundaries_proven
+                # Pass B/C already compute and record.
+                boundary_method = index_data.get("boundary_method")
+                authority_state = index_data.get("authority_state")
+                authored_scene_boundaries_proven = index_data.get(
+                    "authored_scene_boundaries_proven"
+                )
             except Exception:
                 pass
 
@@ -166,6 +191,9 @@ def resolve_status(engain_root: Path, source: Path) -> dict:
         "ingestion_status": "existing",
         "chapter_id": chapter_id,
         "scene_count": scene_count,
+        "boundary_method": boundary_method,
+        "authority_state": authority_state,
+        "authored_scene_boundaries_proven": authored_scene_boundaries_proven,
         "collision": None,
         "warning": None,
     }
@@ -185,6 +213,9 @@ def op_status(engain_root: Path, source: Path) -> dict:
         "ingestion_status": st["ingestion_status"],
         "chapter_id": st["chapter_id"],
         "scene_count": st["scene_count"],
+        "boundary_method": st["boundary_method"],
+        "authority_state": st["authority_state"],
+        "authored_scene_boundaries_proven": st["authored_scene_boundaries_proven"],
         "collision": st["collision"],
         "warning": st["warning"],
     }

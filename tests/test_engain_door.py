@@ -66,21 +66,32 @@ def write_passA(engain_root: Path, source: Path, chapter_id: str) -> Path:
     return passA_path
 
 
-def write_scene_index(engain_root: Path, chapter_id: str, scene_ids: list[str]) -> Path:
+def write_scene_index(
+    engain_root: Path,
+    chapter_id: str,
+    scene_ids: list[str],
+    boundary_method: str | None = None,
+    authority_state: str | None = None,
+    authored_scene_boundaries_proven: bool | None = None,
+) -> Path:
     index_dir = engain_door.chapterroom_root(engain_root) / "scene_packets" / chapter_id
     index_dir.mkdir(parents=True, exist_ok=True)
     index_path = index_dir / "scene_packets_index.json"
-    index_path.write_text(
-        json.dumps({
-            "chapter_id": chapter_id,
-            "scene_count": len(scene_ids),
-            "packets": [
-                {"scene_id": sid, "chapter_id": chapter_id, "scene_index": i + 1}
-                for i, sid in enumerate(scene_ids)
-            ],
-        }),
-        encoding="utf-8",
-    )
+    index_data = {
+        "chapter_id": chapter_id,
+        "scene_count": len(scene_ids),
+        "packets": [
+            {"scene_id": sid, "chapter_id": chapter_id, "scene_index": i + 1}
+            for i, sid in enumerate(scene_ids)
+        ],
+    }
+    if boundary_method is not None:
+        index_data["boundary_method"] = boundary_method
+    if authority_state is not None:
+        index_data["authority_state"] = authority_state
+    if authored_scene_boundaries_proven is not None:
+        index_data["authored_scene_boundaries_proven"] = authored_scene_boundaries_proven
+    index_path.write_text(json.dumps(index_data), encoding="utf-8")
     return index_path
 
 
@@ -295,3 +306,80 @@ def test_fixture_sanity_normal_query_succeeds(engain_root, tmp_path):
     assert result["hit_count"] == 2
     kinds = {h["kind"] for h in result["hits"]}
     assert kinds == {"raw_text", "entity_observation"}
+
+
+# ---------------------------------------------------------------------------
+# 2026-09-19 door-visibility fix (engain-avatar-audit's
+# 09-19-2026-engain-door-contract-amendment-authored-boundary-
+# provenance.md): status must surface boundary_method/authority_state/
+# authored_scene_boundaries_proven from scene_packets_index.json --
+# fields Pass B/C already compute and record, previously read into
+# resolve_status() and then silently discarded. No new inference: this
+# is a pure read-through.
+# ---------------------------------------------------------------------------
+
+def test_status_surfaces_authored_boundary_provenance(engain_root, tmp_path):
+    source = make_source(tmp_path, "authored.md")
+    chapter_id = "chapter.test.authored"
+    scene_id = f"scene.{chapter_id}.scene001"
+    write_passA(engain_root, source, chapter_id)
+    write_scene_index(
+        engain_root, chapter_id, [scene_id],
+        boundary_method="authored_scene_marker",
+        authority_state="SCENE_BOUNDARY_AUTHORED",
+        authored_scene_boundaries_proven=True,
+    )
+
+    result = engain_door.op_status(engain_root, source)
+    assert result["ok"] is True
+    assert result["ingestion_status"] == "existing"
+    assert result["boundary_method"] == "authored_scene_marker"
+    assert result["authority_state"] == "SCENE_BOUNDARY_AUTHORED"
+    assert result["authored_scene_boundaries_proven"] is True
+
+
+def test_status_surfaces_mechanical_boundary_provenance(engain_root, tmp_path):
+    """The other real value these fields take -- confirms this isn't
+    hardcoded to only recognize the authored case."""
+    source = make_source(tmp_path, "mechanical.md")
+    chapter_id = "chapter.test.mechanical"
+    scene_id = f"scene.{chapter_id}.scene001"
+    write_passA(engain_root, source, chapter_id)
+    write_scene_index(
+        engain_root, chapter_id, [scene_id],
+        boundary_method="mechanical_word_chunk",
+        authority_state="SCENE_BOUNDARY_MECHANICAL",
+        authored_scene_boundaries_proven=False,
+    )
+
+    result = engain_door.op_status(engain_root, source)
+    assert result["boundary_method"] == "mechanical_word_chunk"
+    assert result["authority_state"] == "SCENE_BOUNDARY_MECHANICAL"
+    assert result["authored_scene_boundaries_proven"] is False
+
+
+def test_status_boundary_fields_none_when_index_predates_them(engain_root, tmp_path):
+    """Backward compatibility: an older scene_packets_index.json written
+    before this fix exists has no such keys at all -- status must return
+    None for them, not raise or fabricate a value."""
+    source = make_source(tmp_path, "legacy_index.md")
+    chapter_id = "chapter.test.legacy_index"
+    scene_id = f"scene.{chapter_id}.scene001"
+    write_passA(engain_root, source, chapter_id)
+    write_scene_index(engain_root, chapter_id, [scene_id])  # no boundary/authority kwargs
+
+    result = engain_door.op_status(engain_root, source)
+    assert result["ingestion_status"] == "existing"
+    assert result["scene_count"] == 1
+    assert result["boundary_method"] is None
+    assert result["authority_state"] is None
+    assert result["authored_scene_boundaries_proven"] is None
+
+
+def test_status_boundary_fields_none_when_not_ingested(engain_root, tmp_path):
+    source = make_source(tmp_path, "never_touched.md")
+    result = engain_door.op_status(engain_root, source)
+    assert result["ingestion_status"] == "not_ingested"
+    assert result["boundary_method"] is None
+    assert result["authority_state"] is None
+    assert result["authored_scene_boundaries_proven"] is None
