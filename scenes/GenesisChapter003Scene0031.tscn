@@ -1,0 +1,282 @@
+[gd_scene load_steps=26 format=3]
+
+[ext_resource type="Script" path="res://scripts/genesis_chapter003_scene0031.gd" id="1_scene_script"]
+
+[sub_resource type="StandardMaterial3D" id="Material_sand"]
+shading_mode = 0
+albedo_color = Color(0.12, 0.095, 0.075, 1)
+roughness = 1.0
+
+[sub_resource type="StandardMaterial3D" id="Material_water"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(0.025, 0.09, 0.14, 0.72)
+roughness = 0.25
+emission_enabled = true
+emission = Color(0.012, 0.055, 0.085, 1)
+emission_energy_multiplier = 0.45
+
+[sub_resource type="StandardMaterial3D" id="Material_tree_line"]
+shading_mode = 0
+albedo_color = Color(0.012, 0.026, 0.021, 1)
+roughness = 1.0
+
+[sub_resource type="StandardMaterial3D" id="Material_blue_glow"]
+shading_mode = 0
+albedo_color = Color(0.055, 0.18, 0.28, 1)
+emission_enabled = true
+emission = Color(0.04, 0.26, 0.46, 1)
+emission_energy_multiplier = 1.15
+
+[sub_resource type="StandardMaterial3D" id="Material_green_glow"]
+shading_mode = 0
+albedo_color = Color(0.05, 0.2, 0.13, 1)
+emission_enabled = true
+emission = Color(0.045, 0.34, 0.18, 1)
+emission_energy_multiplier = 1.05
+
+[sub_resource type="StandardMaterial3D" id="Material_purple_glow"]
+shading_mode = 0
+albedo_color = Color(0.16, 0.075, 0.24, 1)
+emission_enabled = true
+emission = Color(0.25, 0.08, 0.42, 1)
+emission_energy_multiplier = 1.1
+
+[sub_resource type="StandardMaterial3D" id="Material_senareth_glow"]
+shading_mode = 0
+albedo_color = Color(0.1, 0.2, 0.26, 1)
+emission_enabled = true
+emission = Color(0.12, 0.42, 0.5, 1)
+emission_energy_multiplier = 1.35
+
+[sub_resource type="StandardMaterial3D" id="Material_star"]
+shading_mode = 0
+albedo_color = Color(0.72, 0.82, 0.92, 1)
+emission_enabled = true
+emission = Color(0.58, 0.72, 0.9, 1)
+emission_energy_multiplier = 1.5
+
+[sub_resource type="StandardMaterial3D" id="Material_caption_backing"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(0.008, 0.014, 0.022, 0.78)
+
+[sub_resource type="BoxMesh" id="Mesh_beach"]
+material = SubResource("Material_sand")
+size = Vector3(28, 0.24, 16)
+
+[sub_resource type="BoxMesh" id="Mesh_shallows"]
+material = SubResource("Material_water")
+size = Vector3(28, 0.08, 6)
+
+[sub_resource type="BoxMesh" id="Mesh_tree_line_shadow"]
+material = SubResource("Material_tree_line")
+size = Vector3(28, 0.18, 2.2)
+
+[sub_resource type="CapsuleMesh" id="Mesh_collective_body"]
+radius = 0.18
+height = 0.86
+radial_segments = 8
+rings = 4
+
+[sub_resource type="CylinderMesh" id="Mesh_tree_trunk"]
+material = SubResource("Material_tree_line")
+top_radius = 0.13
+bottom_radius = 0.2
+height = 1.0
+radial_segments = 6
+
+[sub_resource type="CylinderMesh" id="Mesh_tree_canopy"]
+material = SubResource("Material_tree_line")
+top_radius = 0.0
+bottom_radius = 0.85
+height = 2.2
+radial_segments = 7
+
+[sub_resource type="SphereMesh" id="Mesh_star"]
+material = SubResource("Material_star")
+radius = 0.045
+height = 0.09
+radial_segments = 6
+rings = 3
+
+[sub_resource type="CapsuleMesh" id="Mesh_senareth"]
+material = SubResource("Material_senareth_glow")
+radius = 0.23
+height = 1.18
+radial_segments = 10
+rings = 5
+
+[sub_resource type="BoxMesh" id="Mesh_caption_backing"]
+material = SubResource("Material_caption_backing")
+size = Vector3(12.8, 4.8, 0.08)
+
+[sub_resource type="MultiMesh" id="MultiMesh_blue_collective"]
+transform_format = 1
+mesh = SubResource("Mesh_collective_body")
+
+[sub_resource type="MultiMesh" id="MultiMesh_green_collective"]
+transform_format = 1
+mesh = SubResource("Mesh_collective_body")
+
+[sub_resource type="MultiMesh" id="MultiMesh_purple_collective"]
+transform_format = 1
+mesh = SubResource("Mesh_collective_body")
+
+[sub_resource type="MultiMesh" id="MultiMesh_tree_trunks"]
+transform_format = 1
+mesh = SubResource("Mesh_tree_trunk")
+
+[sub_resource type="MultiMesh" id="MultiMesh_tree_canopies"]
+transform_format = 1
+mesh = SubResource("Mesh_tree_canopy")
+
+[sub_resource type="MultiMesh" id="MultiMesh_stars"]
+transform_format = 1
+mesh = SubResource("Mesh_star")
+
+[node name="GenesisChapter003Scene0031" type="Node3D"]
+script = ExtResource("1_scene_script")
+metadata/source_authority = "Mettaext evidence_only"
+metadata/source_chapter_id = "chapter.book001.003_first_contact"
+metadata/source_scene_heading = "scene 003.1 — first night on the beach"
+metadata/source_packet_id = "scene.book001.003_first_contact.scene001"
+metadata/authored_boundary_status = "unknown"
+metadata/adaptation_status = "provisional"
+metadata/player_control_established = false
+metadata/represented_nephoretti_count = 200
+metadata/collective_multimesh_count = 199
+metadata/distinct_senareth_count = 1
+metadata/giants_visibly_instantiated = false
+metadata/aeon_keepers_physically_instantiated = false
+metadata/prime_source_identified = false
+metadata/staging_note = "Geometry, color, spacing, orientation, and caption placement are provisional adaptation choices."
+
+[node name="Environment" type="Node3D" parent="."]
+
+[node name="Beach" type="MeshInstance3D" parent="Environment"]
+position = Vector3(0, -0.12, -1)
+cast_shadow = 0
+mesh = SubResource("Mesh_beach")
+
+[node name="OceanShallows" type="MeshInstance3D" parent="Environment"]
+position = Vector3(0, -0.02, 8)
+cast_shadow = 0
+mesh = SubResource("Mesh_shallows")
+
+[node name="TreeLine" type="Node3D" parent="Environment"]
+metadata/current_observation = "suspected_only"
+metadata/visible_giant_count = 0
+
+[node name="GroundShadow" type="MeshInstance3D" parent="Environment/TreeLine"]
+position = Vector3(0, -0.08, -8)
+cast_shadow = 0
+mesh = SubResource("Mesh_tree_line_shadow")
+
+[node name="TreeTrunks" type="MultiMeshInstance3D" parent="Environment/TreeLine"]
+cast_shadow = 0
+multimesh = SubResource("MultiMesh_tree_trunks")
+
+[node name="TreeCanopies" type="MultiMeshInstance3D" parent="Environment/TreeLine"]
+cast_shadow = 0
+multimesh = SubResource("MultiMesh_tree_canopies")
+
+[node name="Starfield" type="MultiMeshInstance3D" parent="Environment"]
+cast_shadow = 0
+multimesh = SubResource("MultiMesh_stars")
+
+[node name="NightReadability" type="Node3D" parent="Environment"]
+metadata/lighting_intent = "subdued local starshine; not daylight"
+
+[node name="BlueStarshine" type="OmniLight3D" parent="Environment/NightReadability"]
+position = Vector3(-4, 4.8, 0)
+light_color = Color(0.24, 0.42, 0.62, 1)
+light_energy = 0.34
+shadow_enabled = false
+omni_range = 12.0
+
+[node name="VioletStarshine" type="OmniLight3D" parent="Environment/NightReadability"]
+position = Vector3(5, 3.6, -1.5)
+light_color = Color(0.38, 0.27, 0.55, 1)
+light_energy = 0.22
+shadow_enabled = false
+omni_range = 10.0
+
+[node name="NephorettiAssembly" type="Node3D" parent="."]
+metadata/representation = "199 efficient collective instances plus one distinct provisional Senareth figure"
+metadata/formation = "loose clusters for warmth and security"
+metadata/glow_state = "dimmed but not extinguished"
+
+[node name="BlueCollective" type="MultiMeshInstance3D" parent="NephorettiAssembly"]
+material_override = SubResource("Material_blue_glow")
+cast_shadow = 0
+multimesh = SubResource("MultiMesh_blue_collective")
+
+[node name="GreenCollective" type="MultiMeshInstance3D" parent="NephorettiAssembly"]
+material_override = SubResource("Material_green_glow")
+cast_shadow = 0
+multimesh = SubResource("MultiMesh_green_collective")
+
+[node name="PurpleCollective" type="MultiMeshInstance3D" parent="NephorettiAssembly"]
+material_override = SubResource("Material_purple_glow")
+cast_shadow = 0
+multimesh = SubResource("MultiMesh_purple_collective")
+
+[node name="Senareth" type="Node3D" parent="."]
+position = Vector3(6.7, 0, -4.2)
+rotation = Vector3(0, 0, 0)
+metadata/representation = "distinct provisional embodied figure; no resolved anatomy, clothing, face, weapons, or decoration"
+metadata/state = "awake"
+metadata/facing = "negative local Z toward tree line"
+metadata/player_controlled = false
+
+[node name="ProvisionalBody" type="MeshInstance3D" parent="Senareth"]
+position = Vector3(0, 0.59, 0)
+cast_shadow = 0
+mesh = SubResource("Mesh_senareth")
+
+[node name="ForestFacing" type="Marker3D" parent="Senareth"]
+position = Vector3(0, 0.75, -1)
+metadata/purpose = "nonphysical orientation marker toward forest"
+
+[node name="WitnessLabel" type="Label3D" parent="Senareth"]
+position = Vector3(0, 1.55, 0)
+billboard = 1
+no_depth_test = true
+fixed_size = true
+pixel_size = 0.004
+modulate = Color(0.66, 0.88, 0.94, 0.9)
+outline_modulate = Color(0.005, 0.01, 0.018, 0.95)
+outline_size = 8
+font_size = 24
+text = "Senareth — awake; facing the tree line\n(provisional, not player-controlled)"
+
+[node name="NarrativeEvidence" type="Node3D" parent="."]
+metadata/presentation = "nonphysical evidence-bound captions; dialogue remains unattributed"
+
+[node name="CaptionBacking" type="MeshInstance3D" parent="NarrativeEvidence"]
+position = Vector3(-7.1, 2.55, 4.65)
+cast_shadow = 0
+mesh = SubResource("Mesh_caption_backing")
+
+[node name="EvidenceCaption" type="Label3D" parent="NarrativeEvidence"]
+position = Vector3(-7.1, 2.55, 4.59)
+no_depth_test = true
+pixel_size = 0.006
+modulate = Color(0.72, 0.82, 0.9, 0.94)
+outline_modulate = Color(0.004, 0.008, 0.014, 1)
+outline_size = 10
+font_size = 28
+text = "FIRST NIGHT — EVIDENCE-BOUND ADAPTATION\nDarkness feels materially unfamiliar after ethereal existence.\nTheir residual blue, green, and purple glow leaves them visible.\n\n“We should establish shelter.”\n“Shelter might seem threatening.”\n\nThe Giants’ fear remains unexplained.\nThe Aeon Keepers provide no clarification.\n\n“Tomorrow we try again.”\nThe assembly settles into the sand; Senareth remains awake.\n“Tomorrow we bridge this gap.”"
+
+[node name="ForestUncertainty" type="Label3D" parent="NarrativeEvidence"]
+position = Vector3(0, 3.2, -7.2)
+billboard = 1
+no_depth_test = true
+fixed_size = true
+pixel_size = 0.004
+modulate = Color(0.48, 0.58, 0.55, 0.78)
+outline_modulate = Color(0.004, 0.008, 0.006, 1)
+outline_size = 8
+font_size = 22
+text = "TREE LINE — Torhh and the other Giants withdrew into the forest.\nObservation is suspected only; no Giant is visibly confirmed."
