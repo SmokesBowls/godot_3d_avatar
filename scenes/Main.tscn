@@ -4,6 +4,7 @@
 [ext_resource type="PackedScene" uid="uid://b1ytp8j8x7g6k" path="res://scenes/ControlHUD.tscn" id="2_hud"]
 [ext_resource type="Script" uid="uid://cf2n754qegumo" path="res://scripts/Main.gd" id="3_main"]
 [ext_resource type="PackedScene" path="res://scenes/WorldComposition.tscn" id="9_world_composition"]
+[ext_resource type="Script" path="res://scripts/FreeFlyCamera.gd" id="10_free_fly_camera"]
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_ground"]
 size = Vector2(20, 20)
@@ -19,6 +20,7 @@ shadow_enabled = true
 
 [node name="Camera3D" type="Camera3D" parent="World" unique_id=13922401]
 transform = Transform3D(1, 0, 0, 0, 0.965926, 0.258819, 0, -0.258819, 0.965926, 0, 2, 5)
+script = ExtResource("10_free_fly_camera")
 
 [node name="Ground" type="MeshInstance3D" parent="World" unique_id=1141669914]
 mesh = SubResource("PlaneMesh_ground")
