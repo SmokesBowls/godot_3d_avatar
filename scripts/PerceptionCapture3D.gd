@@ -7,7 +7,10 @@ const DRAGON_SCENE_PATH := "res://scenes/DragonAvatar3D.tscn"
 const DRAGON_NODE_PATH := NodePath("World/DragonAvatar3D")
 const TRANSCRIPT_NODE_PATH := NodePath("UI/ControlHUD/Output")
 const CONVERSATION_INPUT_NODE_PATH := NodePath("UI/ControlHUD/CollaborationInput")
-const SESSION_ID := "20260731_065008_63a62d"
+# The session id comes from dragon_identity.json through the bridge's own
+# loader (identity extraction step 1, 2026-10-06). It is loaded at use, not
+# preloaded, because EngAInBridge3D.gd already preloads this script.
+const BRIDGE_SCRIPT_PATH := "res://scripts/EngAInBridge3D.gd"
 
 const CAPTURE_ROOT_ABSOLUTE := "/mnt/data-drive/godot_engain_3d_avatar/snapshots"
 const CAPTURE_ROOT_RES := "res://snapshots"
@@ -24,6 +27,13 @@ var _sequence: int = 0
 
 
 func capture_once() -> Dictionary:
+	var bridge_script: Script = load(BRIDGE_SCRIPT_PATH)
+	var identity: Dictionary = bridge_script.load_identity(bridge_script.IDENTITY_PATH)["identity"]
+	if identity.is_empty():
+		return _failure("DRAGON_IDENTITY_UNAVAILABLE")
+	var active: Dictionary = bridge_script.load_active_session(identity, bridge_script.SESSION_BINDING_PATH)
+	if active["error"] != "":
+		return _failure("DRAGON_SESSION_BINDING_INVALID")
 	_sequence += 1
 	var request_id := _generate_id("req", false)
 	var client_request_id := _generate_id("dragon3d", true)
@@ -77,7 +87,7 @@ func capture_once() -> Dictionary:
 		"scene_path": SCENE_PATH,
 		"dragon_scene_path": DRAGON_SCENE_PATH,
 		"dragon_node_path": str(DRAGON_NODE_PATH),
-		"session_id": SESSION_ID,
+		"session_id": active["session_id"],
 		"request_timestamp": request_timestamp,
 		"metadata_path": capture_data["metadata_wire"],
 		"metadata_sha256": capture_data["metadata_sha256"],

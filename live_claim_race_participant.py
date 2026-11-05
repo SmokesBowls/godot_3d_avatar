@@ -11,10 +11,12 @@ godot_engain_3d_avatar's equivalent script, launched at nearly the same
 moment, to prove the mutex holds across real process boundaries, not just
 across two objects in one test process.
 
-PERSISTED_HERMES_B_SESSION_ID is hardcoded here to the same literal value as
-hermes_session_adapter.py's own constant, rather than importing that module,
-to avoid pulling in its full dependency chain (engain_dolphin, etc.) for a
-script that only needs the one constant.
+PERSISTED_HERMES_B_SESSION_ID is the active provider session, resolved from
+dragon_session_binding.json (else the genesis session in dragon_identity.json)
+through the stdlib-only binding module, the same resolution
+hermes_session_adapter.py uses. This still avoids importing the adapter
+and its dependency chain (engain_dolphin, etc.) for a script that only needs
+the one value.
 """
 import json
 import os
@@ -22,9 +24,15 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dragon_identity
+import dragon_session_binding
 import presence_authority_client
 
-PERSISTED_HERMES_B_SESSION_ID = "20260731_065008_63a62d"
+# The ACTIVE provider session (binding, else the identity's genesis session),
+# the same one hermes_session_adapter.py claims dispatch on.
+PERSISTED_HERMES_B_SESSION_ID = dragon_session_binding.load_active_session(
+    dragon_identity.load_dragon_identity(), os.path.dirname(os.path.abspath(__file__))
+).provider_session_id
 INSTANCE_ID = f"dragon3d-{os.getpid()}"
 HOLD_SECONDS = float(sys.argv[1]) if len(sys.argv) > 1 else 1.5
 

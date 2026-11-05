@@ -7,6 +7,7 @@ signal submission_committed(client_request_id: String, submitted_text: String)
 signal status_changed(status: String)
 
 const PerceptionCapture := preload("res://scripts/PerceptionCapture3D.gd")
+const DragonAudit := preload("res://scripts/DragonAudit.gd")
 
 const PROJECT_ROOT := "/mnt/data-drive/godot_engain_3d_avatar"
 const MAILBOX_ROOT := "/mnt/data-drive/engain-runtime-mailboxes/dragon3d"
@@ -23,10 +24,33 @@ const TOOL_EVENTS_DIR := MAILBOX_ROOT + "/tool_events"
 const TOOL_EVENTS_HANDLED_DIR := MAILBOX_ROOT + "/tool_events_handled"
 const ADAPTER_PATH := "/mnt/data-drive/godot_engain_3d_avatar/hermes_session_adapter.py"
 const PYTHON_EXECUTABLE := "/usr/bin/python3"
-const FROZEN_SESSION_ID := "20260731_065008_63a62d"
-const FROZEN_COMPANION := "hermes_b"
-const FROZEN_PROVIDER := "openai-codex"
-const FROZEN_MODEL := "gpt-5.6-sol"
+# Hermes identity (identity extraction step 1, 2026-10-06): read from the
+# SAME dragon_identity.json that hermes_session_adapter.py reads, instead of
+# being pinned here as literals. One file, one approved identity, no
+# defaults: a missing or invalid file leaves _identity empty, and the bridge
+# then refuses every submission and rejects every response (fail-closed).
+const IDENTITY_PATH := "res://dragon_identity.json"
+const IDENTITY_SCHEMA := "engain.dragon_identity.v1"
+# Identity v1 is a flat object of strings. Godot JSON.parse is permissive;
+# require strict JSON string/object syntax first (no trailing comma, raw
+# control character, invalid escape, BOM or trailing non-whitespace data).
+const IDENTITY_JSON_SYNTAX := "\\A[ \\t\\r\\n]*\\{[ \\t\\r\\n]*(?:\"(?:[^\"\\\\\\x00-\\x1f]|\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4}))*\"[ \\t\\r\\n]*:[ \\t\\r\\n]*\"(?:[^\"\\\\\\x00-\\x1f]|\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4}))*\"(?:[ \\t\\r\\n]*,[ \\t\\r\\n]*\"(?:[^\"\\\\\\x00-\\x1f]|\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4}))*\"[ \\t\\r\\n]*:[ \\t\\r\\n]*\"(?:[^\"\\\\\\x00-\\x1f]|\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4}))*\")*)?[ \\t\\r\\n]*\\}[ \\t\\r\\n]*\\z"
+const IDENTITY_KEYS := [
+	"schema", "profile_id", "hermes_profile", "companion_ref", "provider", "model",
+	"persisted_session_id", "hermes_executable", "hermes_executable_sha256",
+]
+const IDENTITY_ID_FIELDS := [
+	"profile_id", "hermes_profile", "companion_ref", "provider", "model", "persisted_session_id",
+]
+# Active provider session (step 2, 2026-10-07): which Hermes session the
+# Dragon is on is operational state, written only by the launcher's
+# fresh-session rotation (dragon_session_binding.py). No binding file means
+# the identity's genesis session; an invalid binding disables the bridge.
+const SESSION_BINDING_PATH := "res://.godot/dragon_session_binding.json"
+const SESSION_BINDING_SCHEMA := "engain.dragon_session_binding.v1"
+const SESSION_BINDING_KEYS := [
+	"schema", "profile_id", "provider_session_id", "previous_provider_session_id", "bound_at",
+]
 # 2026-09-13 correction: this used to be an independent hardcoded 180.0
 # — the game's own outermost watchdog on a player turn, numerically
 # EQUAL to hermes_session_adapter.py's own local-path Hermes timeout
@@ -187,13 +211,129 @@ var _poll_accumulator_sec: float = 0.0
 var _submission_counter: int = 0
 var _crypto := Crypto.new()
 var _capture_producer: Node = null
+var _identity: Dictionary = {}
+var _identity_error: String = ""
+var _active_session_id: String = ""
+
+
+func _init() -> void:
+	var loaded := load_identity(IDENTITY_PATH)
+	_identity = loaded["identity"]
+	_identity_error = loaded["error"]
+	if not _identity.is_empty():
+		var active := load_active_session(_identity, SESSION_BINDING_PATH)
+		if active["error"] != "":
+			# Fail closed through the same guards as a bad identity.
+			_identity = {}
+			_identity_error = active["error"]
+		else:
+			_active_session_id = active["session_id"]
+
+
+## Loads and validates dragon_identity.json with the same rules as the
+## Python loader (dragon_identity.py). Returns {"identity": Dictionary,
+## "error": String}; identity is empty whenever error is non-empty.
+## Resolves the active provider session with the same rules as
+## dragon_session_binding.py: no binding file means the genesis session from
+## the identity; a binding must be a strict JSON object of strings for this
+## profile. Returns {"session_id": String, "error": String}.
+static func load_active_session(identity: Dictionary, path: String) -> Dictionary:
+	if identity.is_empty():
+		return {"session_id": "", "error": "dragon identity unavailable"}
+	if not FileAccess.file_exists(path):
+		return {"session_id": String(identity["persisted_session_id"]), "error": ""}
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return {"session_id": "", "error": "dragon session binding unreadable: %s" % path}
+	var text := file.get_as_text()
+	file.close()
+	var syntax := RegEx.new()
+	if syntax.compile(IDENTITY_JSON_SYNTAX) != OK or syntax.search(text) == null:
+		return {"session_id": "", "error": "dragon session binding unreadable: expected strict JSON object of strings"}
+	var parser := JSON.new()
+	if parser.parse(text) != OK:
+		return {"session_id": "", "error": "dragon session binding unreadable: %s" % parser.get_error_message()}
+	var data: Variant = parser.data
+	if typeof(data) != TYPE_DICTIONARY:
+		return {"session_id": "", "error": "dragon session binding must be a JSON object"}
+	var keys: Array = data.keys()
+	keys.sort()
+	var expected: Array = SESSION_BINDING_KEYS.duplicate()
+	expected.sort()
+	if keys != expected:
+		return {"session_id": "", "error": "dragon session binding keys mismatch"}
+	if data["schema"] != SESSION_BINDING_SCHEMA:
+		return {"session_id": "", "error": "dragon session binding schema must be %s" % SESSION_BINDING_SCHEMA}
+	if data["profile_id"] != identity["profile_id"]:
+		return {"session_id": "", "error": "dragon session binding belongs to another profile"}
+	var safe := RegEx.new()
+	safe.compile("^[A-Za-z0-9_.:-]{1,128}\\z")
+	var session: Variant = data["provider_session_id"]
+	if typeof(session) != TYPE_STRING or safe.search(session) == null:
+		return {"session_id": "", "error": "dragon session binding provider_session_id is not a safe identifier"}
+	var previous: Variant = data["previous_provider_session_id"]
+	if typeof(previous) != TYPE_STRING or (previous != "" and safe.search(previous) == null):
+		return {"session_id": "", "error": "dragon session binding previous_provider_session_id is invalid"}
+	if previous == session:
+		return {"session_id": "", "error": "dragon session binding previous and active sessions are identical"}
+	var stamp := RegEx.new()
+	stamp.compile("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z")
+	if typeof(data["bound_at"]) != TYPE_STRING or stamp.search(data["bound_at"]) == null:
+		return {"session_id": "", "error": "dragon session binding bound_at is invalid"}
+	return {"session_id": String(session), "error": ""}
+
+
+static func load_identity(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {"identity": {}, "error": "dragon identity file missing: %s" % path}
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return {"identity": {}, "error": "dragon identity file unreadable: %s" % path}
+	var text := file.get_as_text()
+	file.close()
+	var syntax := RegEx.new()
+	if syntax.compile(IDENTITY_JSON_SYNTAX) != OK or syntax.search(text) == null:
+		return {"identity": {}, "error": "dragon identity unreadable: expected strict JSON object of strings"}
+	var parser := JSON.new()
+	if parser.parse(text) != OK:
+		return {"identity": {}, "error": "dragon identity unreadable: %s" % parser.get_error_message()}
+	var data: Variant = parser.data
+	if typeof(data) != TYPE_DICTIONARY:
+		return {"identity": {}, "error": "dragon identity must be a JSON object"}
+	var keys: Array = data.keys()
+	keys.sort()
+	var expected: Array = IDENTITY_KEYS.duplicate()
+	expected.sort()
+	if keys != expected:
+		return {"identity": {}, "error": "dragon identity keys mismatch"}
+	if data["schema"] != IDENTITY_SCHEMA:
+		return {"identity": {}, "error": "dragon identity schema must be %s" % IDENTITY_SCHEMA}
+	var safe := RegEx.new()
+	safe.compile("^[A-Za-z0-9_.:-]{1,128}\\z")
+	for key in IDENTITY_ID_FIELDS:
+		var value: Variant = data[key]
+		if typeof(value) != TYPE_STRING or safe.search(value) == null:
+			return {"identity": {}, "error": "dragon identity %s is not a safe identifier" % key}
+	var executable: Variant = data["hermes_executable"]
+	if typeof(executable) != TYPE_STRING or not String(executable).begins_with("/"):
+		return {"identity": {}, "error": "dragon identity hermes_executable must be an absolute path"}
+	var sha := RegEx.new()
+	sha.compile("^[0-9a-f]{64}\\z")
+	var digest: Variant = data["hermes_executable_sha256"]
+	if typeof(digest) != TYPE_STRING or sha.search(digest) == null:
+		return {"identity": {}, "error": "dragon identity hermes_executable_sha256 must be 64 lowercase hex chars"}
+	return {"identity": data, "error": ""}
 
 
 func _ready() -> void:
 	WAIT_TIMEOUT_SEC = _compute_wait_timeout_sec()
+	if _identity.is_empty():
+		set_process(false)
+		_emit_err("Mailbox bridge disabled: %s" % _identity_error)
+		return
 	_capture_producer = PerceptionCapture.new()
 	add_child(_capture_producer)
-	_emit_sys("Mailbox bridge ready. session_id=%s" % FROZEN_SESSION_ID)
+	_emit_sys("Mailbox bridge ready. session_id=%s" % _active_session_id)
 
 
 ## Derives the outermost mailbox/lifecycle watchdog from the SAME
@@ -256,6 +396,10 @@ func _process(delta: float) -> void:
 func submit(text: String) -> void:
 	var msg := text.strip_edges()
 	if msg == "":
+		return
+	if _identity.is_empty():
+		if not _capture_pending:
+			_emit_err("Dragon identity unavailable; refusing to submit: %s" % _identity_error)
 		return
 	if _capture_pending:
 		return
@@ -363,6 +507,8 @@ func _build_mailbox_request(
 	perception: Dictionary,
 	timestamp: float
 ) -> Dictionary:
+	if _identity.is_empty():
+		return {}
 	return {
 		"call_id": request_id,
 		"expires_at": timestamp + CALL_LIFETIME_SEC,
@@ -370,7 +516,7 @@ func _build_mailbox_request(
 		"game_state": {},
 		"additional_context": {
 			"client_request_id": client_request_id,
-			"companion_ref": "hermes_b",
+			"companion_ref": _identity["companion_ref"],
 			"perception": perception,
 		},
 		"timestamp": timestamp,
@@ -537,16 +683,27 @@ func _poll_response_mailbox() -> void:
 	if parsed == null:
 		_emit_err("Claimed response is malformed; active lifecycle continues.")
 		return
+	_accept_correlated_response(parsed)
+
+
+func _accept_correlated_response(parsed: Dictionary) -> bool:
 	if not _busy or _active_request_id == "":
 		_emit_err("stale response claimed and discarded; no active lifecycle.")
-		return
+		return false
 	if not _validate_correlated_response(parsed):
 		_emit_err("Response rejected as malformed, mismatched, or stale; waiting continues.")
-		return
+		return false
 
 	var narrative: String = parsed["narrative_response"].strip_edges()
+	var context := _audit_context()
+	context["worker_session_id"] = parsed["provider_session_ref"]["session_id"]
+	if OS.get_environment("ENGAIN_CONTINUITY_DISPATCH") != "1" or OS.get_environment("ENGAIN_CONTINUITY_PROVIDER_SESSION_ID").is_empty():
+		context["session_id"] = parsed["provider_session_ref"]["session_id"]
+	context["diagnostic"] = parsed["perception_result"].get("failure_code") != null
+	DragonAudit.record("response_accepted", context, {}, parsed["narrative_response"])
 	_end_active_lifecycle()
 	_emit_dragon(narrative)
+	return true
 
 
 func _decode_claimed_response(output: String) -> Variant:
@@ -616,11 +773,13 @@ func _validate_correlated_response(value: Dictionary) -> bool:
 func _validate_provider_session(value: Variant) -> bool:
 	if typeof(value) != TYPE_DICTIONARY or not _has_exact_keys(value, PROVIDER_SESSION_SCHEMA):
 		return false
+	if _identity.is_empty():
+		return false
 	return (
-		value.get("companion_ref") == "hermes_b"
-		and value.get("provider") == "openai-codex"
-		and value.get("model") == "gpt-5.6-sol"
-		and value.get("session_id") == FROZEN_SESSION_ID
+		value.get("companion_ref") == _identity["companion_ref"]
+		and value.get("provider") == _identity["provider"]
+		and value.get("model") == _identity["model"]
+		and value.get("session_id") == _active_session_id
 	)
 
 
@@ -763,6 +922,7 @@ func _emit_lore(text: String) -> void:
 
 
 func _emit_sys(text: String) -> void:
+	DragonAudit.record("runtime_diagnostic", _audit_context(), {"message": text})
 	emit_signal("log_line", "sys", text)
 
 
@@ -803,6 +963,14 @@ func _consume_tool_event(path: String) -> void:
 			var kind: Variant = parsed.get("kind")
 			var event_text: Variant = parsed.get("text")
 			if typeof(kind) == TYPE_STRING and not kind.is_empty() and typeof(event_text) == TYPE_STRING:
+				var context := _audit_context()
+				context["event_id"] = path.get_file()
+				if typeof(parsed.get("audit_context")) == TYPE_DICTIONARY:
+					context.merge(parsed["audit_context"], true)
+				if kind == "dragon":
+					DragonAudit.record("response_accepted", context, {}, event_text)
+				else:
+					DragonAudit.record("tool_event", context, {"message": event_text, "status": kind})
 				emit_signal("log_line", kind, event_text)
 	_relocate_handled_tool_event(path)
 
@@ -819,4 +987,15 @@ func _relocate_handled_tool_event(path: String) -> void:
 
 
 func _emit_err(text: String) -> void:
+	DragonAudit.record("runtime_error", _audit_context(), {"error": text})
 	emit_signal("log_line", "err", text)
+
+
+func _audit_context() -> Dictionary:
+	var context := {"session_id": _active_session_id, "request_id": _active_request_id,
+		"client_request_id": _active_client_request_id, "source": "godot"}
+	if OS.get_environment("ENGAIN_CONTINUITY_DISPATCH") == "1":
+		context["shared_session_id"] = OS.get_environment("ENGAIN_CONTINUITY_SHARED_SESSION_ID")
+		if not OS.get_environment("ENGAIN_CONTINUITY_PROVIDER_SESSION_ID").is_empty():
+			context["session_id"] = OS.get_environment("ENGAIN_CONTINUITY_PROVIDER_SESSION_ID")
+	return context

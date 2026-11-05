@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/FirstLightTower.tscn" id="1_tower"]
 [ext_resource type="PackedScene" path="res://scenes/ReturnLandingSigil.tscn" id="2_return_sigil"]
@@ -9,6 +9,7 @@
 [ext_resource type="PackedScene" path="res://scenes/SkyfireOrrery12.tscn" id="7_skyfire_orrery"]
 [ext_resource type="PackedScene" path="res://scenes/DragonSightRig13.tscn" id="8_dragon_sight_rig"]
 [ext_resource type="PackedScene" path="res://scenes/GenesisChapter003Scene0031.tscn" id="9_genesis_ch003_scene0031"]
+[ext_resource type="PackedScene" path="res://scenes/DragonCombatAvatar02.tscn" id="10_dragon_combat_avatar_02"]
 
 [node name="WorldComposition" type="Node3D"]
 
@@ -37,3 +38,6 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.5, 4.2, -5.5)
 
 [node name="GENESIS_CHAPTER003_SCENE0031" parent="." instance=ExtResource("9_genesis_ch003_scene0031")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 24, 0, -5)
+
+[node name="DRAGON_COMBAT_AVATAR_02" parent="." instance=ExtResource("10_dragon_combat_avatar_02")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 1.46, -1.33)

@@ -33,6 +33,22 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)"
 PROJECT_DIR="$SCRIPT_DIR"
 
+# --fresh-session (step 2, 2026-10-07) is the ONLY way to rotate the Dragon's
+# Hermes provider session. The default (no argument) resumes the bound session
+# exactly as before. Rotation happens once, here, before anything starts; the
+# editor's runtime-restart path never rotates. The shared EngAIn continuity
+# session is not touched.
+FRESH_SESSION=0
+for arg in "$@"; do
+    case "$arg" in
+        --fresh-session) FRESH_SESSION=1 ;;
+        *)
+            echo "launch_dragon3d.sh: unknown argument '$arg' (supported: --fresh-session)" >&2
+            exit 2
+            ;;
+    esac
+done
+
 # The canonical EngAIn checkout that owns presence_authority_server.py.
 # Overridable for another checkout without changing this launcher.
 ENGAIN_REPO_ROOT="${ENGAIN_REPO_ROOT:-/home/mytruelove/Desktop/burdens_of_a_forgotten_past/EngAIn}"
@@ -104,6 +120,14 @@ trap 'request_runtime_restart' USR1
 
 # The editor inherits only this launcher identity. Its restart control sends a
 # request back to this exact process; it never starts authority services itself.
+if [[ "$FRESH_SESSION" -eq 1 ]]; then
+    echo "launch_dragon3d.sh: opening a fresh Hermes provider session" >&2
+    if ! "$PYTHON_COMMAND" "$SCRIPT_DIR/dragon_session_binding.py" fresh --project-dir "$PROJECT_DIR"; then
+        echo "launch_dragon3d.sh: fresh session failed; the existing binding is unchanged and nothing was started" >&2
+        exit 1
+    fi
+fi
+
 export DRAGON3D_LAUNCHER_PID="$$"
 export DRAGON3D_PROJECT_DIR="$PROJECT_DIR"
 

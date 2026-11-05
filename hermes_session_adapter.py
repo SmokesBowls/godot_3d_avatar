@@ -30,6 +30,9 @@ import time
 import unicodedata
 from typing import Any, cast, Sequence
 
+import dragon_identity
+import dragon_audit
+import dragon_session_binding
 import engain_continuity_client
 import presence_authority_client
 
@@ -99,13 +102,39 @@ CALLER_ID = "dragon3d"
 CANONICAL_PROJECT_ROOT = Path("/mnt/data-drive/godot_engain_3d_avatar")
 SQLITE_BUSY_TIMEOUT_MS = 1000
 HERMES_EMPTY_TOOLSET = "__engain_text_only_no_tools_v1__"
-HERMES_PROFILE = "default"
-PERSISTED_HERMES_B_SESSION_ID = "20260731_065008_63a62d"
-COMPANION_REF = "hermes_b"
-FROZEN_PROVIDER = "openai-codex"
-FROZEN_MODEL = "gpt-5.6-sol"
-TRUSTED_HERMES_EXECUTABLE = Path("/home/mytruelove/.local/bin/hermes")
-TRUSTED_HERMES_EXECUTABLE_SHA256 = "e02455b2b8f5bb4dc9646c22bd1e6ca8869cd98aeb3b8b22e2c0840efaf1aa42"
+# Frozen Hermes identity, now read from dragon_identity.json (identity
+# extraction step 1, 2026-10-06) instead of being hard-coded here. The names
+# and every check against them are unchanged; only the source moved. A missing
+# or invalid identity file stops import (fail-closed, no default identity).
+DRAGON_IDENTITY = dragon_identity.load_dragon_identity()
+HERMES_PROFILE = DRAGON_IDENTITY.hermes_profile
+PERSISTED_HERMES_B_SESSION_ID = DRAGON_IDENTITY.persisted_session_id
+COMPANION_REF = DRAGON_IDENTITY.companion_ref
+FROZEN_PROVIDER = DRAGON_IDENTITY.provider
+FROZEN_MODEL = DRAGON_IDENTITY.model
+TRUSTED_HERMES_EXECUTABLE = DRAGON_IDENTITY.hermes_executable
+TRUSTED_HERMES_EXECUTABLE_SHA256 = DRAGON_IDENTITY.hermes_executable_sha256
+# PERSISTED_HERMES_B_SESSION_ID above is the identity's *genesis* session.
+# Which session is active is operational state (dragon_session_binding.py,
+# step 2, 2026-10-07): genesis until `launch_dragon3d.sh --fresh-session`
+# rotates it. Every runtime session check uses _active_session(); an invalid
+# binding fails closed.
+
+
+def _active_session(project_dir: Path) -> "dragon_session_binding.SessionBinding":
+    try:
+        return dragon_session_binding.load_active_session(DRAGON_IDENTITY, Path(project_dir))
+    except dragon_session_binding.DragonSessionBindingError as exc:
+        raise HermesAdapterError(f"Dragon session binding is invalid: {exc}") from exc
+
+
+def _accepted_state_sessions(binding: "dragon_session_binding.SessionBinding") -> frozenset[str]:
+    """The state file may hold the active session, or lag exactly one rotation
+    behind it (a crash between the binding rename and the state rewrite)."""
+    sessions = {binding.provider_session_id}
+    if binding.source == "binding" and binding.previous_provider_session_id:
+        sessions.add(binding.previous_provider_session_id)
+    return frozenset(sessions)
 SAFE_IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 REQUEST_ID_PATTERN = re.compile(r"^req_[0-9a-f]{32}$")
 CLIENT_REQUEST_ID_PATTERN = re.compile(
@@ -385,7 +414,7 @@ def _claim_strict_json_mailbox(path: Path, limit: int) -> str:
         os.close(directory_descriptor)
 
 
-def _validate_session_state(value: Any) -> None:
+def _validate_session_state(value: Any, accepted_sessions: frozenset[str]) -> None:
     expected_keys = {
         "profile",
         "companion_ref",
@@ -401,7 +430,7 @@ def _validate_session_state(value: Any) -> None:
         or value.get("companion_ref") != COMPANION_REF
         or value.get("provider") != FROZEN_PROVIDER
         or value.get("model") != FROZEN_MODEL
-        or value.get("session_id") != PERSISTED_HERMES_B_SESSION_ID
+        or value.get("session_id") not in accepted_sessions
     ):
         raise ValueError("Hermes session state identity differs from the frozen identity")
     processed = value.get("processed_request_ids")
@@ -424,6 +453,7 @@ def initialize_session_state() -> bool:
         raise HermesAdapterError("descriptor-bound state initialization is unavailable")
 
     project_root = Path(MAILBOX_PROJECT_ROOT).absolute()
+    binding = _active_session(project_root)
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     read_flags = os.O_RDONLY | os.O_NOFOLLOW
     if hasattr(os, "O_NOATIME"):
@@ -512,7 +542,7 @@ def initialize_session_state() -> bool:
             ):
                 raise ValueError("Hermes session state identity changed during validation")
             parsed = _strict_json_loads(read_bounded(state_descriptor).decode("utf-8"))
-            _validate_session_state(parsed)
+            _validate_session_state(parsed, _accepted_state_sessions(binding))
             return False
 
         initial_state = {
@@ -520,7 +550,7 @@ def initialize_session_state() -> bool:
             "companion_ref": COMPANION_REF,
             "provider": FROZEN_PROVIDER,
             "model": FROZEN_MODEL,
-            "session_id": PERSISTED_HERMES_B_SESSION_ID,
+            "session_id": binding.provider_session_id,
             "processed_request_ids": [],
         }
         encoded = (
@@ -816,8 +846,8 @@ class AdapterConfig:
     project_dir: Path
     hermes_executable: str = str(TRUSTED_HERMES_EXECUTABLE)
     profile: str = HERMES_PROFILE
-    provider: str = "openai-codex"
-    model: str = "gpt-5.6-sol"
+    provider: str = FROZEN_PROVIDER
+    model: str = FROZEN_MODEL
     timeout_seconds: float = MAX_HERMES_TIMEOUT_SECONDS
     poll_seconds: float = 0.1
     state_file: Path | None = None
@@ -979,6 +1009,7 @@ class HermesCLIClient:
         session_id: str | None = None,
         project_dir: Path | None = None,
         profile: str = HERMES_PROFILE,
+        allow_new_session: bool = False,
     ) -> None:
         if executable is None:
             executable = str(TRUSTED_HERMES_EXECUTABLE)
@@ -1001,6 +1032,10 @@ class HermesCLIClient:
         self.model = model
         self.timeout_seconds = timeout_seconds
         self.session_id = session_id
+        # Only dragon_session_binding.py's `fresh` command sets this. With it,
+        # a client with no session builds one command without --resume to open
+        # a new Hermes session; Hermes' reported id then becomes self.session_id.
+        self.allow_new_session = allow_new_session
         self.project_dir = project_dir.resolve() if project_dir is not None else None
         self.pending_perception: ValidatedPerception | None = None
         self.pending_prepared_image: tuple[str, str] | None = None
@@ -1025,7 +1060,8 @@ class HermesCLIClient:
         perception: ValidatedPerception | None = None,
     ) -> list[str]:
         """Build and validate the frozen command without dispatching Hermes."""
-        if not self.session_id:
+        opening_new_session = not self.session_id and self.allow_new_session
+        if not self.session_id and not opening_new_session:
             raise HermesAdapterError("persisted Hermes B session identity is missing")
         prompt = self._format_messages(messages, perception=perception)
         command = [
@@ -1051,6 +1087,11 @@ class HermesCLIClient:
             self.session_id,
             "--no-restore-cwd",
         ]
+        if opening_new_session:
+            if perception is not None:
+                raise HermesAdapterError("a new Hermes session is opened without perception")
+            resume_index = command.index("--resume")
+            del command[resume_index : resume_index + 2]
         if perception is not None and perception.viewport_image_attached:
             if self.project_dir is None or perception.metadata is None:
                 raise HermesAdapterError("validated viewport image root is unavailable")
@@ -1117,6 +1158,19 @@ class HermesCLIClient:
         self.last_provider_returncode = completed.returncode
         self.last_provider_stdout = completed.stdout
         self.last_provider_stderr = completed.stderr
+
+        # Never copy the prompt, model envelope, reasoning, or raw stderr into
+        # the audit. Preserve only process outcome and pre-envelope warnings.
+        try:
+            prefix = completed.stdout.partition("{")[0]
+            warnings = [line for line in prefix.splitlines()
+                        if line.strip().startswith(("Warning:", "⚠"))]
+            dragon_audit.record_event("provider_process_completed", {
+                "session_id": self.session_id or "", "source": "provider",
+                "event_id": f"provider_{time.time_ns()}",
+            }, {"returncode": completed.returncode, "warnings": warnings})
+        except Exception:
+            print("DRAGON_AUDIT_WARNING: provider audit unavailable; conversation unchanged", file=sys.stderr, flush=True)
 
         if completed.returncode != 0:
             detail = completed.stderr.strip() or completed.stdout.strip()
@@ -1448,16 +1502,33 @@ class HermesSessionAdapter:
             project_dir=config.project_dir,
         )
         self.director_bridge = director_bridge
+        self.active_session = _active_session(config.project_dir)
         self.processed_request_ids: list[str] = []
         self.worker_state = "STOPPED"
         self._worker_started = False
+
+    def _audit(self, event_type: str, details: dict[str, Any] | None = None, **context: Any) -> dict[str, Any]:
+        """Observational only: audit availability must never affect a session."""
+        correlation = {
+            "session_id": self.client.session_id,
+            "source": "adapter",
+        }
+        if _engain_continuity_dispatch_enabled():
+            correlation["session_id"] = os.environ.get("ENGAIN_CONTINUITY_PROVIDER_SESSION_ID", self.client.session_id)
+            correlation["shared_session_id"] = os.environ.get("ENGAIN_CONTINUITY_SHARED_SESSION_ID", "")
+        correlation.update(context)
+        try:
+            dragon_audit.record_event(event_type, correlation, details)
+        except Exception:
+            print("DRAGON_AUDIT_WARNING: audit unavailable; conversation unchanged", file=sys.stderr, flush=True)
+        return correlation
 
     def prepare(self) -> None:
         if self._worker_started:
             raise HermesAdapterError("stopped worker instance cannot be restarted")
         self.config.project_dir.mkdir(parents=True, exist_ok=True)
         self._load_state()
-        if self.client.session_id != PERSISTED_HERMES_B_SESSION_ID:
+        if self.client.session_id != self.active_session.provider_session_id:
             raise HermesAdapterError(
                 "persisted Hermes B session identity is missing or mismatched"
             )
@@ -1580,7 +1651,7 @@ class HermesSessionAdapter:
                 "SCENE_IDENTITY_MISMATCH",
                 "dragon scene differs from the frozen 3D presentation",
             )
-        if self.client.session_id != PERSISTED_HERMES_B_SESSION_ID:
+        if self.client.session_id != self.active_session.provider_session_id:
             raise HermesAdapterError(
                 "persisted Hermes B session identity is missing or mismatched"
             )
@@ -1875,7 +1946,9 @@ class HermesSessionAdapter:
         # the DISPATCH is unchanged and correct — this only stops the
         # user-visible announcement from repeating alongside it.
         if coord_attempt == 0:
-            self._publish_tool_event("tool", _format_tool_completion_text(coordination_report))
+            self._publish_tool_event("tool", _format_tool_completion_text(coordination_report), audit_context={
+                "report_id": coordination_report["message_id"], "request_id": coordination_report["parent_message_id"],
+            })
 
         delivered = False
         try:
@@ -1912,7 +1985,10 @@ class HermesSessionAdapter:
                 )
                 reply = str(extracted.get("narrative_response", "")).strip()
             if reply:
-                self._publish_tool_event("dragon", reply)
+                self._publish_tool_event("dragon", reply, audit_context={
+                    "report_id": coordination_report["message_id"], "request_id": coordination_report["parent_message_id"],
+                    "turn_id": engain_result.get("turn_id", ""),
+                })
         except engain_continuity_client.EngAinContinuityError as exc:
             print(
                 f"Coordination-only continuity dispatch unavailable for {coord_basename}: {exc}",
@@ -2050,6 +2126,7 @@ class HermesSessionAdapter:
         result_text = payload.get("result_text")
         if result_text is not None and not isinstance(result_text, str):
             return None
+        self._audit("editor_report_received", payload, report_id=message_id, request_id=payload.get("parent_message_id", ""))
         return payload
 
     def _dispose_coordination_report(
@@ -2098,13 +2175,18 @@ class HermesSessionAdapter:
             dest = dest.with_name(f"{dest.stem}.{secrets.token_hex(4)}{dest.suffix}")
         try:
             os.rename(claimed_path, dest)
+            match = COORDINATION_REPORT_FILENAME_PATTERN.match(original_basename)
+            outcome = "consumed" if succeeded else ("failed" if dest_dir == self.config.coordination_failed_dir else "requeued")
+            self._audit("editor_report_" + outcome, {"status": outcome},
+                        report_id=match.group("message_id") if match else original_basename, attempt=attempt)
         except OSError as exc:
+            self._audit("editor_report_disposal_failed", {"error": type(exc).__name__}, event_id=original_basename, attempt=attempt)
             print(
                 f"Could not file away Editor coordination report {original_basename}: {exc}",
                 flush=True,
             )
 
-    def _publish_tool_event(self, kind: str, text: str) -> None:
+    def _publish_tool_event(self, kind: str, text: str, *, audit_context: dict[str, Any] | None = None) -> None:
         """Writes one small, display-only event for the in-game HUD's
         transcript (EngAInBridge3D.gd polls tool_events_dir and re-emits
         each one through its own log_line signal, exactly like a "user"/
@@ -2138,9 +2220,13 @@ class HermesSessionAdapter:
             events_dir.mkdir(parents=True, exist_ok=True)
             event_id = "event_{:020d}_{}".format(time.time_ns(), secrets.token_hex(4))
             payload = {"kind": kind, "text": text, "created_at": time.time()}
+            correlation = self._audit("tool_event_prepared", {"status": kind}, event_id=event_id, **(audit_context or {}))
+            payload["audit_context"] = correlation
             destination = events_dir / f"{event_id}.json"
             self._atomic_write_no_replace(destination, json.dumps(payload, ensure_ascii=False) + "\n")
+            self._audit("tool_event_published", {"status": kind}, event_id=event_id, **(audit_context or {}))
         except Exception as exc:
+            self._audit("tool_event_publication_failed", {"error": type(exc).__name__})
             print(f"Could not publish tool event ({kind}): {exc}", file=sys.stderr, flush=True)
 
     def _publish_dragon_directive(self, body: str, client_request_id: str) -> None:
@@ -2170,6 +2256,8 @@ class HermesSessionAdapter:
             destination,
             json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n",
         )
+        self._audit("tool_request_published", {"command": body, "status": "pending"},
+                    request_id=message_id, client_request_id=client_request_id)
 
     def _extract_editor_directive(self, safe_response: dict[str, Any]) -> dict[str, Any]:
         """Runs strictly AFTER _sanitize_response() has already produced a
@@ -3291,18 +3379,26 @@ class HermesSessionAdapter:
                 "ENGAIN_CONTINUITY_SHARED_SESSION_ID is unset"
             )
         binding_fields = self._engain_continuity_binding_fields()
-        return engain_continuity_client.dispatch(
-            shared_session_id=shared_session_id,
-            origin_body=_ENGAIN_ORIGIN_BODY,
-            player_input=player_input,
-            provider_id=binding_fields["provider_id"],
-            model_id=binding_fields["model_id"],
-            provider_session_id=binding_fields["provider_session_id"],
-            agent_id=binding_fields["provider_id"],
-            instance_id=self._presence_instance_id(),
-            launch_options=binding_fields["launch_options"],
-            coordination_report=coordination_report,
-        )
+        report_context = {"report_id": coordination_report["message_id"]} if coordination_report else {}
+        self._audit("continuity_dispatch_started", {"status": "started"}, **report_context)
+        try:
+            result = engain_continuity_client.dispatch(
+                shared_session_id=shared_session_id,
+                origin_body=_ENGAIN_ORIGIN_BODY,
+                player_input=player_input,
+                provider_id=binding_fields["provider_id"],
+                model_id=binding_fields["model_id"],
+                provider_session_id=binding_fields["provider_session_id"],
+                agent_id=binding_fields["provider_id"],
+                instance_id=self._presence_instance_id(),
+                launch_options=binding_fields["launch_options"],
+                coordination_report=coordination_report,
+            )
+        except Exception as exc:
+            self._audit("continuity_dispatch_failed", {"status": "failed", "error": type(exc).__name__}, **report_context)
+            raise
+        self._audit("continuity_dispatch_completed", {"status": "completed"}, turn_id=result.get("turn_id", ""), **report_context)
+        return result
 
     def _engain_continuity_response(
         self,
@@ -3354,8 +3450,8 @@ class HermesSessionAdapter:
         receipt = self.client.take_provider_receipt()
         if (
             receipt is None
-            or self.client.session_id != PERSISTED_HERMES_B_SESSION_ID
-            or receipt.session_id != PERSISTED_HERMES_B_SESSION_ID
+            or self.client.session_id != self.active_session.provider_session_id
+            or receipt.session_id != self.active_session.provider_session_id
         ):
             raise HermesAdapterError(
                 "Hermes provider session was not confirmed for this response"
@@ -3484,7 +3580,7 @@ class HermesSessionAdapter:
                 "companion_ref": COMPANION_REF,
                 "provider": FROZEN_PROVIDER,
                 "model": FROZEN_MODEL,
-                "session_id": PERSISTED_HERMES_B_SESSION_ID,
+                "session_id": self.active_session.provider_session_id,
             },
             "perception_result": perception_result,
         }
@@ -3520,7 +3616,7 @@ class HermesSessionAdapter:
             or state.get("companion_ref") != COMPANION_REF
             or state.get("provider") != FROZEN_PROVIDER
             or state.get("model") != FROZEN_MODEL
-            or state.get("session_id") != PERSISTED_HERMES_B_SESSION_ID
+            or state.get("session_id") not in _accepted_state_sessions(self.active_session)
         ):
             return
         processed = state.get("processed_request_ids")
@@ -3536,7 +3632,10 @@ class HermesSessionAdapter:
         ):
             return
         self.processed_request_ids = list(processed)
-        self.client.session_id = PERSISTED_HERMES_B_SESSION_ID
+        self.client.session_id = self.active_session.provider_session_id
+        if state.get("session_id") != self.active_session.provider_session_id:
+            # One-rotation lag: carry the processed ids onto the active session.
+            self._save_state()
 
     def _save_state(self) -> None:
         state_path = cast(Path, self.config.state_file)
@@ -3556,6 +3655,8 @@ class HermesSessionAdapter:
             self.config.response_file,
             json.dumps(response, indent=2, ensure_ascii=False) + "\n",
         )
+        self._audit("response_published", {"status": "published", "failure_code": response.get("perception_result", {}).get("failure_code")},
+                    request_id=response.get("request_id", ""), client_request_id=response.get("client_request_id", ""))
 
     @staticmethod
     def _atomic_write_no_replace(path: Path, content: str) -> None:
@@ -3712,11 +3813,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--provider",
-        default=os.environ.get("ENGAIN_HERMES_PROVIDER", "openai-codex"),
+        default=os.environ.get("ENGAIN_HERMES_PROVIDER", FROZEN_PROVIDER),
     )
     parser.add_argument(
         "--model",
-        default=os.environ.get("ENGAIN_HERMES_MODEL", "gpt-5.6-sol"),
+        default=os.environ.get("ENGAIN_HERMES_MODEL", FROZEN_MODEL),
     )
     parser.add_argument(
         "--timeout",

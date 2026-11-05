@@ -1,0 +1,11 @@
+{
+  "schema": "engain.dragon_identity.v1",
+  "profile_id": "sol56",
+  "hermes_profile": "default",
+  "companion_ref": "hermes_b",
+  "provider": "openai-codex",
+  "model": "gpt-5.6-sol",
+  "persisted_session_id": "20260731_065008_63a62d",
+  "hermes_executable": "/home/mytruelove/.local/bin/hermes",
+  "hermes_executable_sha256": "e02455b2b8f5bb4dc9646c22bd1e6ca8869cd98aeb3b8b22e2c0840efaf1aa42"
+}

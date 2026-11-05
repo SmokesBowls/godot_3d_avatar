@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import math
 from pathlib import Path
 import re
@@ -14,7 +15,8 @@ BRIDGE_PATH = PROJECT_ROOT / "scripts/EngAInBridge3D.gd"
 SOURCE = BRIDGE_PATH.read_text(encoding="utf-8")
 REQUEST_ID = "req_0123456789abcdef0123456789abcdef"
 CLIENT_REQUEST_ID = "dragon3d_0123456789abcdef0123456789abcdef_1"
-SESSION_ID = "20260731_065008_63a62d"
+IDENTITY = json.loads((PROJECT_ROOT / "dragon_identity.json").read_text(encoding="utf-8"))
+SESSION_ID = IDENTITY["persisted_session_id"]
 REQUEST_PATH = "/mnt/data-drive/engain-runtime-mailboxes/dragon3d"
 RESPONSE_PATH = 'MAILBOX_ROOT + "/response.json"'
 RESPONSE_KEYS = {
@@ -31,9 +33,9 @@ RESPONSE_KEYS = {
     "perception_result",
 }
 PROVIDER_REF = {
-    "companion_ref": "hermes_b",
-    "provider": "openai-codex",
-    "model": "gpt-5.6-sol",
+    "companion_ref": IDENTITY["companion_ref"],
+    "provider": IDENTITY["provider"],
+    "model": IDENTITY["model"],
     "session_id": SESSION_ID,
 }
 
@@ -118,11 +120,11 @@ def test_legacy_http_transport_is_completely_absent() -> None:
     assert present == [], f"legacy HTTP surface remains active: {present}"
 
 
-def test_frozen_mailbox_paths_timeout_polling_and_session_are_explicit() -> None:
+def test_mailbox_paths_timeout_polling_and_identity_config_are_explicit() -> None:
     _require_all(
         REQUEST_PATH,
         RESPONSE_PATH,
-        SESSION_ID,
+        "res://dragon_identity.json",
         "180.0",
         "0.1",
         "Time.get_ticks_msec",
@@ -156,7 +158,6 @@ def test_request_builder_contains_exact_frozen_wire_surface() -> None:
         '"additional_context"',
         '"client_request_id"',
         '"companion_ref"',
-        '"hermes_b"',
         '"perception"',
         '"timestamp"',
         '"request_id"',
@@ -208,18 +209,27 @@ def test_response_validator_correlates_request_and_client_ids() -> None:
     )
 
 
-def test_response_validator_freezes_provider_model_and_session() -> None:
-    _require_all(
-        '"provider_session_ref"',
-        '"companion_ref"',
-        '"hermes_b"',
-        '"provider"',
-        '"openai-codex"',
-        '"model"',
-        '"gpt-5.6-sol"',
-        '"session_id"',
-        SESSION_ID,
-    )
+def test_response_validator_uses_shared_identity_without_literal_fallback() -> None:
+    _require_all('"provider_session_ref"', 'res://dragon_identity.json')
+    validator = SOURCE.split("func _validate_provider_session(", 1)[1].split("\n\nfunc ", 1)[0]
+    assert "_identity.is_empty()" in validator
+    for wire_key, config_key in (
+        ("companion_ref", "companion_ref"),
+        ("provider", "provider"),
+        ("model", "model"),
+    ):
+        assert f'value.get("{wire_key}") == _identity["{config_key}"]' in validator
+    # The session is the ACTIVE provider session (dragon_session_binding.json,
+    # else the identity's genesis session), not the identity field directly
+    # (step 2, 2026-10-07).
+    assert 'value.get("session_id") == _active_session_id' in validator
+    _require_all('res://.godot/dragon_session_binding.json', "load_active_session(_identity, SESSION_BINDING_PATH)")
+    for field in ("companion_ref", "provider", "model", "persisted_session_id"):
+        assert json.dumps(IDENTITY[field]) not in SOURCE
+    assert "FROZEN_SESSION_ID" not in SOURCE
+    assert "FROZEN_PROVIDER" not in SOURCE
+    assert "FROZEN_MODEL" not in SOURCE
+    assert "FROZEN_COMPANION" not in SOURCE
 
 
 def test_response_validator_enforces_observation_only_authority() -> None:

@@ -1,0 +1,26 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/DragonAvatar3D.gd" id="1_avatar"]
+[ext_resource type="SpriteFrames" path="res://assets/dragon_3d_frames.tres" id="2_frames"]
+
+[node name="DragonCombatAvatar02" type="Node3D"]
+script = ExtResource("1_avatar")
+bridge_path = NodePath("SessionBridgeAbsent")
+horizontal_distance = 0.75
+horizontal_speed = 0.6
+direction_pause = 2.0
+metadata/entity_id = "combat_probe.dragon_avatar_02"
+metadata/identity_class = "simulation_entity"
+metadata/session_bound = false
+metadata/continuity_bound = false
+metadata/combat_wiring_status = "not_connected"
+
+[node name="AnimatedSprite3D" type="AnimatedSprite3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, 0)
+billboard = 1
+double_sided = false
+texture_filter = 0
+modulate = Color(0.72, 0.84, 1, 1)
+sprite_frames = ExtResource("2_frames")
+animation = &"idle"
+autoplay = "idle"

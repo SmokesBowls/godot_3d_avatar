@@ -381,6 +381,14 @@ func _on_turn_finished(result: Dictionary) -> void:
 		# runs twice for one edit.
 		var report := HermesBridgeScript.build_editor_report(completed_request, result)
 		var write_err := HermesBridgeScript.write_report_dict(report)
+		preload("res://scripts/DragonAudit.gd").record("editor_report_filed", {
+			"session_id": result.get("session_id", ""), "source": "editor",
+			"request_id": completed_request.get("message_id", ""),
+			"client_request_id": completed_request.get("parent_message_id", ""),
+			"report_id": report.get("message_id", ""),
+		}, {"status": "filed" if write_err == OK else "write_failed", "write_error": write_err,
+			"result_text": report.get("result_text"), "errors": report.get("errors", []),
+			"validation_result": report.get("validation_result", {}), "runtime_result": report.get("runtime_result", {})})
 		if write_err != OK:
 			_append_transcript("⚠ Could not file the Editor report back to Dragon (error %d) — the edit itself is unaffected, but Dragon will not hear about it this turn." % write_err)
 		HermesBridgeScript.mark_dragon_request_handled(completed_path)
