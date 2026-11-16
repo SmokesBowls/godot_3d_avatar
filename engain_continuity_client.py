@@ -155,6 +155,7 @@ def dispatch(
         "provider_id": provider_id,
         "model_id": model_id,
         "provider_session_id": provider_session_id,
+        "requested_lease": DEFAULT_TIMEOUT_S,
     }
     if agent_id is not None:
         payload["agent_id"] = agent_id

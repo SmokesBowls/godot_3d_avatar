@@ -1,0 +1,152 @@
+[gd_scene load_steps=12 format=3]
+
+[sub_resource type="StandardMaterial3D" id="Material_ground"]
+albedo_color = Color(0.34, 0.42, 0.25, 1)
+roughness = 1.0
+
+[sub_resource type="StandardMaterial3D" id="Material_lake"]
+transparency = 1
+albedo_color = Color(0.12, 0.42, 0.68, 0.72)
+roughness = 0.2
+
+[sub_resource type="StandardMaterial3D" id="Material_house"]
+albedo_color = Color(0.58, 0.38, 0.22, 1)
+roughness = 0.9
+
+[sub_resource type="StandardMaterial3D" id="Material_character_01"]
+albedo_color = Color(0.82, 0.2, 0.18, 1)
+
+[sub_resource type="StandardMaterial3D" id="Material_character_02"]
+albedo_color = Color(0.95, 0.62, 0.12, 1)
+
+[sub_resource type="StandardMaterial3D" id="Material_character_03"]
+albedo_color = Color(0.24, 0.68, 0.32, 1)
+
+[sub_resource type="StandardMaterial3D" id="Material_character_04"]
+albedo_color = Color(0.48, 0.3, 0.8, 1)
+
+[sub_resource type="StandardMaterial3D" id="Material_character_05"]
+albedo_color = Color(0.88, 0.3, 0.62, 1)
+
+[sub_resource type="BoxMesh" id="Mesh_ground"]
+material = SubResource("Material_ground")
+size = Vector3(100, 0.2, 100)
+
+[sub_resource type="BoxMesh" id="Mesh_lake"]
+material = SubResource("Material_lake")
+size = Vector3(50, 0.05, 100)
+
+[sub_resource type="BoxMesh" id="Mesh_house"]
+material = SubResource("Material_house")
+size = Vector3(3, 3, 4)
+
+[sub_resource type="BoxMesh" id="Mesh_character"]
+size = Vector3(1, 1, 1)
+
+[node name="ReferenceScenarioModule01AExterior" type="Node3D"]
+metadata/module = "reference_scenario.module_01a"
+metadata/canonicality = "noncanonical/reference_only"
+metadata/adaptation_status = "provisional"
+metadata/construction_status = "provisional"
+metadata/scope = "standalone isolated exterior placeholder"
+metadata/excluded_content = "dialogue, combat, progression, transitions, interiors, generated/final assets, bridge integration"
+metadata/defaults_note = "All positions, spacing, colors, dimensions not explicitly supplied by the request, house height, and lake arrangement are provisional illustrative construction defaults and are not manuscript evidence."
+
+[node name="ProvisionalGround" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.1, 0)
+mesh = SubResource("Mesh_ground")
+metadata/placeholder_role = "ground"
+metadata/origin = "construction_default"
+metadata/authority = "provisional"
+metadata/source_span_status = "absent"
+metadata/replaceable = true
+metadata/dimensions_status = "100 x 100 supplied footprint; thickness, position, material, and color are provisional illustrative defaults"
+
+[node name="LakePlaceholder" type="MeshInstance3D" parent="."]
+position = Vector3(25, 0.025, 0)
+mesh = SubResource("Mesh_lake")
+metadata/placeholder_role = "lake"
+metadata/origin = "construction_default"
+metadata/authority = "provisional"
+metadata/source_span_status = "absent"
+metadata/replaceable = true
+metadata/fixture_identity = "reference_scenario.module_01a.lake.01"
+metadata/dimensions_status = "approximately half of the 100 x 100 environment; thickness is a provisional illustrative default"
+metadata/arrangement_status = "position, orientation, flat box representation, material, and color are provisional illustrative defaults"
+
+[node name="HousePlaceholder" type="MeshInstance3D" parent="."]
+position = Vector3(-28, 1.5, -22)
+mesh = SubResource("Mesh_house")
+metadata/placeholder_role = "house"
+metadata/origin = "construction_default"
+metadata/authority = "provisional"
+metadata/source_span_status = "absent"
+metadata/replaceable = true
+metadata/fixture_identity = "reference_scenario.module_01a.house.01"
+metadata/dimensions_status = "3 x 4 supplied footprint; 3-unit height is an explicit provisional construction default, not manuscript evidence"
+metadata/arrangement_status = "position, orientation, box representation, material, and color are provisional illustrative defaults"
+
+[node name="CharacterPlaceholder01" type="MeshInstance3D" parent="."]
+position = Vector3(-18, 0.5, -8)
+material_override = SubResource("Material_character_01")
+mesh = SubResource("Mesh_character")
+metadata/placeholder_role = "character"
+metadata/origin = "construction_default"
+metadata/authority = "provisional"
+metadata/source_span_status = "absent"
+metadata/replaceable = true
+metadata/fixture_identity = "reference_scenario.module_01a.character.01"
+metadata/dimensions_status = "1 x 1 x 1 box; any interpretation beyond the supplied 1 x 1 placeholder requirement is provisional"
+metadata/arrangement_status = "position, spacing, box representation, material, and color are provisional illustrative defaults"
+
+[node name="CharacterPlaceholder02" type="MeshInstance3D" parent="."]
+position = Vector3(-13, 0.5, -4)
+material_override = SubResource("Material_character_02")
+mesh = SubResource("Mesh_character")
+metadata/placeholder_role = "character"
+metadata/origin = "construction_default"
+metadata/authority = "provisional"
+metadata/source_span_status = "absent"
+metadata/replaceable = true
+metadata/fixture_identity = "reference_scenario.module_01a.character.02"
+metadata/dimensions_status = "1 x 1 x 1 box; any interpretation beyond the supplied 1 x 1 placeholder requirement is provisional"
+metadata/arrangement_status = "position, spacing, box representation, material, and color are provisional illustrative defaults"
+
+[node name="CharacterPlaceholder03" type="MeshInstance3D" parent="."]
+position = Vector3(-8, 0.5, 0)
+material_override = SubResource("Material_character_03")
+mesh = SubResource("Mesh_character")
+metadata/placeholder_role = "character"
+metadata/origin = "construction_default"
+metadata/authority = "provisional"
+metadata/source_span_status = "absent"
+metadata/replaceable = true
+metadata/fixture_identity = "reference_scenario.module_01a.character.03"
+metadata/dimensions_status = "1 x 1 x 1 box; any interpretation beyond the supplied 1 x 1 placeholder requirement is provisional"
+metadata/arrangement_status = "position, spacing, box representation, material, and color are provisional illustrative defaults"
+
+[node name="CharacterPlaceholder04" type="MeshInstance3D" parent="."]
+position = Vector3(-13, 0.5, 4)
+material_override = SubResource("Material_character_04")
+mesh = SubResource("Mesh_character")
+metadata/placeholder_role = "character"
+metadata/origin = "construction_default"
+metadata/authority = "provisional"
+metadata/source_span_status = "absent"
+metadata/replaceable = true
+metadata/fixture_identity = "reference_scenario.module_01a.character.04"
+metadata/dimensions_status = "1 x 1 x 1 box; any interpretation beyond the supplied 1 x 1 placeholder requirement is provisional"
+metadata/arrangement_status = "position, spacing, box representation, material, and color are provisional illustrative defaults"
+
+[node name="CharacterPlaceholder05" type="MeshInstance3D" parent="."]
+position = Vector3(-18, 0.5, 8)
+material_override = SubResource("Material_character_05")
+mesh = SubResource("Mesh_character")
+metadata/placeholder_role = "character"
+metadata/origin = "construction_default"
+metadata/authority = "provisional"
+metadata/source_span_status = "absent"
+metadata/replaceable = true
+metadata/fixture_identity = "reference_scenario.module_01a.character.05"
+metadata/dimensions_status = "1 x 1 x 1 box; any interpretation beyond the supplied 1 x 1 placeholder requirement is provisional"
+metadata/arrangement_status = "position, spacing, box representation, material, and color are provisional illustrative defaults"

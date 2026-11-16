@@ -60,6 +60,13 @@ if [[ ! -f "$PRESENCE_AUTHORITY_SCRIPT" ]]; then
     exit 1
 fi
 
+# Route Dragon turns through EngAIn continuity dispatch (full Hermes tools) by default;
+# without these the adapter falls back to its tool-less local text-only path.
+export ENGAIN_CONTINUITY_DISPATCH="${ENGAIN_CONTINUITY_DISPATCH:-1}"
+export ENGAIN_CONTINUITY_SHARED_SESSION_ID="${ENGAIN_CONTINUITY_SHARED_SESSION_ID:-dragon3d_main}"
+# Opt-in: 1 exposes engain_ops_mcp.py's read-only tools (mcp-engain_ops) to Dragon's Hermes turns.
+export ENGAIN_DRAGON_OPS="${ENGAIN_DRAGON_OPS:-0}"
+
 GODOT_COMMAND="${GODOT_COMMAND:-godot}"
 PYTHON_COMMAND="${PYTHON_COMMAND:-python3}"
 if ! command -v "$GODOT_COMMAND" >/dev/null 2>&1; then

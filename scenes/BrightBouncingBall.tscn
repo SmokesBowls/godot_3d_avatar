@@ -1,0 +1,37 @@
+[gd_scene load_steps=5 format=3]
+
+[sub_resource type="StandardMaterial3D" id="Material_bright_ball"]
+albedo_color = Color(1, 0.08, 0.32, 1)
+metallic = 0.1
+roughness = 0.24
+emission_enabled = true
+emission = Color(1, 0.015, 0.16, 1)
+emission_energy_multiplier = 2.2
+
+[sub_resource type="SphereMesh" id="Mesh_ball"]
+material = SubResource("Material_bright_ball")
+radius = 0.28
+height = 0.56
+radial_segments = 24
+rings = 12
+
+[sub_resource type="SphereShape3D" id="Shape_ball"]
+radius = 0.28
+
+[sub_resource type="PhysicsMaterial" id="PhysicsMaterial_high_bounce"]
+friction = 0.18
+bounce = 0.95
+
+[node name="BrightBouncingBall" type="RigidBody3D"]
+mass = 0.75
+gravity_scale = 1.0
+physics_material_override = SubResource("PhysicsMaterial_high_bounce")
+continuous_cd = 1
+contact_monitor = true
+max_contacts_reported = 4
+
+[node name="VisibleSphere" type="MeshInstance3D" parent="."]
+mesh = SubResource("Mesh_ball")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("Shape_ball")
