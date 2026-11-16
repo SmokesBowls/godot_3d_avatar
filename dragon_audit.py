@@ -22,7 +22,7 @@ from typing import Any
 
 OUTPUTS = ("dragon_responses.txt", "dragon_latest_response.txt", "dragon_diagnostics.log", "dragon_events.jsonl")
 CONTEXT_KEYS = {"session_id", "worker_session_id", "shared_session_id", "request_id", "client_request_id", "report_id", "event_id", "turn_id", "attempt", "source", "diagnostic"}
-DETAIL_KEYS = {"status", "body", "command", "exit_code", "stdout", "stderr", "output", "error", "errors", "warnings", "message", "result_text", "execution_summary", "files_created", "files_modified", "files_deleted", "validation_result", "runtime_result", "checks", "success", "mode", "failure_code", "report_id", "request_id", "parent_message_id", "reason", "returncode", "response_sha256", "response_characters", "write_error"}
+DETAIL_KEYS = {"status", "body", "command", "exit_code", "stdout", "stderr", "output", "error", "errors", "warnings", "message", "result_text", "execution_summary", "files_created", "files_modified", "files_deleted", "validation_result", "runtime_result", "checks", "success", "mode", "failure_code", "report_id", "request_id", "parent_message_id", "reason", "returncode", "response_sha256", "response_characters", "write_error", "outcome", "changes", "validation", "publication", "completion"}
 
 
 def audit_directory() -> Path:

@@ -194,6 +194,14 @@ EDITOR_REPORT_KEYS = frozenset(
         "result_text",
     }
 )
+# 2026-11-16: optional so older reports and other producers (trixel32d)
+# stay valid; when present it separates the four outcomes `status` merges.
+EDITOR_REPORT_OUTCOME_VALUES = {
+    "changes": frozenset({"applied", "none"}),
+    "validation": frozenset({"passed", "failed", "not_checked"}),
+    "publication": frozenset({"unverified", "not_published"}),
+    "completion": frozenset({"complete", "incomplete"}),
+}
 MAX_EDITOR_REPORT_BYTES = 262_144
 COORDINATION_MAX_ATTEMPTS = 3
 COORDINATION_MESSAGE_ID_PATTERN = re.compile(r"^[0-9A-Za-z_]{1,128}$")
@@ -241,6 +249,12 @@ def _format_tool_completion_text(coordination_report: dict[str, Any]) -> str:
         else "not_checked"
     )
     text = f"Request {request_label}: {outcome} — {files_part}; validation {validation_status}"
+    report_outcome = coordination_report.get("outcome")
+    if isinstance(report_outcome, dict):
+        text += (
+            f"; changes {report_outcome.get('changes')}, publication {report_outcome.get('publication')}"
+            f", {report_outcome.get('completion')}"
+        )
     if status != "applied":
         errors = coordination_report.get("errors")
         if isinstance(errors, list) and errors:
@@ -2098,8 +2112,14 @@ class HermesSessionAdapter:
             payload = _strict_json_loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
             return None
-        if not isinstance(payload, dict) or set(payload.keys()) != EDITOR_REPORT_KEYS:
+        if not isinstance(payload, dict) or set(payload.keys()) - {"outcome"} != EDITOR_REPORT_KEYS:
             return None
+        if "outcome" in payload:
+            outcome = payload["outcome"]
+            if not isinstance(outcome, dict) or set(outcome.keys()) != set(EDITOR_REPORT_OUTCOME_VALUES):
+                return None
+            if any(outcome[k] not in allowed for k, allowed in EDITOR_REPORT_OUTCOME_VALUES.items()):
+                return None
         if payload.get("schema") != EDITOR_REPORT_SCHEMA_ID:
             return None
         if payload.get("source") != "editor" or payload.get("destination") != CALLER_ID:

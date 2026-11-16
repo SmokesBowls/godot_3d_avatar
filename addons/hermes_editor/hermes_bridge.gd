@@ -132,6 +132,7 @@ const COORDINATION_OUTBOX_HANDLED_DIR := COORDINATION_ROOT + "/outbox_handled"
 const COORDINATION_INBOX_DIR := COORDINATION_ROOT + "/inbox"
 const DRAGON_REQUEST_SCHEMA_ID := "engain.dragon_request.v1"
 const EDITOR_REPORT_SCHEMA_ID := "engain.editor_report.v1"
+const WORLD_COMPOSITION_PATH := "res://scenes/WorldComposition.tscn"
 const DRAGON_REQUEST_KEYS: Array[String] = [
 	"schema", "message_id", "parent_message_id", "source", "destination", "body", "created_at",
 ]
@@ -1008,6 +1009,21 @@ static func build_editor_report(dragon_request: Dictionary, edit_result: Diction
 						"message": String(check.get("error", "headless validation failed")),
 					})
 
+	# Construction, validation, publication and completion are separate facts
+	# (2026-11-16): a failed validation must never leave status "applied".
+	var validation_status := String(validation_result.get("status", "not_checked"))
+	if succeeded and validation_status == "failed":
+		status = "failed"
+	var all_changed: Array = files_created + files_modified + files_deleted
+	var outcome := {
+		"changes": "applied" if not all_changed.is_empty() else "none",
+		"validation": validation_status,
+		# Only WorldComposition.tscn is hot-loaded into the running world
+		# (RuntimeSceneSync3D.gd); nothing here observes that reload happen.
+		"publication": "unverified" if WORLD_COMPOSITION_PATH in all_changed else "not_published",
+		"completion": "complete" if status == "applied" else "incomplete",
+	}
+
 	var execution_summary := ""
 	if succeeded:
 		execution_summary = "Created %d file(s), modified %d file(s), deleted %d file(s)." % [
@@ -1060,6 +1076,7 @@ static func build_editor_report(dragon_request: Dictionary, edit_result: Diction
 		"runtime_result": {"status": "not_checked"},
 		"body": body,
 		"result_text": result_text,
+		"outcome": outcome,
 	}
 	return report
 
@@ -1134,6 +1151,11 @@ static func format_report_for_chatgpt_dragon(report: Dictionary) -> String:
 			lines.append("  - deleted: %s" % String(p))
 	var validation: Dictionary = report.get("validation_result", {})
 	lines.append("validation: %s" % String(validation.get("status", "not_checked")))
+	var outcome: Dictionary = report.get("outcome", {})
+	if not outcome.is_empty():
+		lines.append("outcome: changes=%s validation=%s publication=%s completion=%s" % [
+			outcome.get("changes"), outcome.get("validation"), outcome.get("publication"), outcome.get("completion"),
+		])
 	var runtime_result: Dictionary = report.get("runtime_result", {})
 	lines.append("runtime_result: %s" % String(runtime_result.get("status", "not_checked")))
 	var errors: Array = report.get("errors", [])

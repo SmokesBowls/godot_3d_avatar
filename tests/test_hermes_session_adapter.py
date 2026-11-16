@@ -781,6 +781,7 @@ def _write_editor_report(
     message_id: str = "MSG_TEST_1",
     attempt: int = 0,
     result_text: str | None = None,
+    outcome: Any = None,
 ) -> Path:
     module = _adapter_module()
     config.coordination_inbox_dir.mkdir(parents=True, exist_ok=True)
@@ -806,6 +807,8 @@ def _write_editor_report(
         "body": "Edit applied.",
         "result_text": result_text,
     }
+    if outcome is not None:
+        report["outcome"] = outcome
     path = config.coordination_inbox_dir / f"editor_report.{message_id}.attempt{attempt}.json"
     path.write_text(json.dumps(report))
     return path
@@ -969,6 +972,48 @@ def test_coordination_report_non_string_result_text_is_rejected(tmp_path: Path) 
     assert claim is not None
     claimed_path, _basename, _attempt = claim
     assert adapter._read_coordination_report(claimed_path) is None
+
+
+_OUTCOME = {"changes": "applied", "validation": "failed", "publication": "not_published", "completion": "incomplete"}
+
+
+def test_coordination_report_with_outcome_is_read_back_intact(tmp_path: Path) -> None:
+    adapter = _adapter(tmp_path)
+    _write_editor_report(adapter.config, message_id="MSGO", outcome=_OUTCOME)
+    claimed_path, _basename, _attempt = adapter._claim_coordination_report()
+    report = adapter._read_coordination_report(claimed_path)
+    assert report is not None and report["outcome"] == _OUTCOME
+
+
+@pytest.mark.parametrize("bad_outcome", [
+    "applied",
+    {**_OUTCOME, "validation": "maybe"},
+    {k: v for k, v in _OUTCOME.items() if k != "publication"},
+    {**_OUTCOME, "extra": "x"},
+])
+def test_coordination_report_malformed_outcome_is_rejected(tmp_path: Path, bad_outcome: Any) -> None:
+    adapter = _adapter(tmp_path)
+    _write_editor_report(adapter.config, message_id="MSGP", outcome=bad_outcome)
+    claimed_path, _basename, _attempt = adapter._claim_coordination_report()
+    assert adapter._read_coordination_report(claimed_path) is None
+
+
+def test_format_tool_completion_text_includes_outcome_when_present() -> None:
+    module = _adapter_module()
+    report = {
+        "parent_message_id": "dragonreq_scene_01",
+        "status": "failed",
+        "files_created": ["res://scenes/Broken.tscn"],
+        "files_modified": [],
+        "files_deleted": [],
+        "validation_result": {"status": "failed", "checks": []},
+        "errors": [{"code": "VALIDATION_FAILED", "path": "res://scenes/Broken.tscn", "message": "failed to load"}],
+        "outcome": _OUTCOME,
+    }
+    assert module._format_tool_completion_text(report) == (
+        "Request dragonreq_scene_01: FAILED — Broken.tscn affected; validation failed; "
+        "changes applied, publication not_published, incomplete (failed to load)"
+    )
 
 
 def test_format_tool_completion_text_reflects_real_success_fields() -> None:
