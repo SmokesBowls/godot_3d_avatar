@@ -9,7 +9,7 @@ signal status_changed(status: String)
 const PerceptionCapture := preload("res://scripts/PerceptionCapture3D.gd")
 const DragonAudit := preload("res://scripts/DragonAudit.gd")
 
-const PROJECT_ROOT := "/mnt/data-drive/godot_engain_3d_avatar"
+const PROJECT_ROOT := "/mnt/data-drive/Ob-Scene-EngAIn/godot_engain_3d_avatar"
 const MAILBOX_ROOT := "/mnt/data-drive/engain-runtime-mailboxes/dragon3d"
 const REQUEST_MAILBOX_PATH := MAILBOX_ROOT + "/request.json"
 const RESPONSE_MAILBOX_PATH := MAILBOX_ROOT + "/response.json"
@@ -22,7 +22,7 @@ const RESPONSE_MAILBOX_PATH := MAILBOX_ROOT + "/response.json"
 # "user"/"dragon"/"sys" line already uses.
 const TOOL_EVENTS_DIR := MAILBOX_ROOT + "/tool_events"
 const TOOL_EVENTS_HANDLED_DIR := MAILBOX_ROOT + "/tool_events_handled"
-const ADAPTER_PATH := "/mnt/data-drive/godot_engain_3d_avatar/hermes_session_adapter.py"
+const ADAPTER_PATH := "/mnt/data-drive/Ob-Scene-EngAIn/godot_engain_3d_avatar/hermes_session_adapter.py"
 const PYTHON_EXECUTABLE := "/usr/bin/python3"
 # Hermes identity (identity extraction step 1, 2026-10-06): read from the
 # SAME dragon_identity.json that hermes_session_adapter.py reads, instead of

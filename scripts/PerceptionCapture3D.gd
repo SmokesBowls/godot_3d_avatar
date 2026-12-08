@@ -12,7 +12,7 @@ const CONVERSATION_INPUT_NODE_PATH := NodePath("UI/ControlHUD/CollaborationInput
 # preloaded, because EngAInBridge3D.gd already preloads this script.
 const BRIDGE_SCRIPT_PATH := "res://scripts/EngAInBridge3D.gd"
 
-const CAPTURE_ROOT_ABSOLUTE := "/mnt/data-drive/godot_engain_3d_avatar/snapshots"
+const CAPTURE_ROOT_ABSOLUTE := "/mnt/data-drive/Ob-Scene-EngAIn/godot_engain_3d_avatar/snapshots"
 const CAPTURE_ROOT_RES := "res://snapshots"
 const PERCEPTION_SCHEMA := "engain.runtime_perception.v1"
 const SNAPSHOT_SCHEMA := "engain.runtime_snapshot.v1"

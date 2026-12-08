@@ -99,7 +99,7 @@ LISTENER_LEASE_SECONDS = 2.0
 DEFAULT_CALL_LIFETIME_SECONDS = 185.0
 DEFAULT_MAILBOX_ROOT = Path("/mnt/data-drive/engain-runtime-mailboxes")
 CALLER_ID = "dragon3d"
-CANONICAL_PROJECT_ROOT = Path("/mnt/data-drive/godot_engain_3d_avatar")
+CANONICAL_PROJECT_ROOT = Path("/mnt/data-drive/Ob-Scene-EngAIn/godot_engain_3d_avatar")
 SQLITE_BUSY_TIMEOUT_MS = 1000
 HERMES_EMPTY_TOOLSET = "__engain_text_only_no_tools_v1__"
 # Frozen Hermes identity, now read from dragon_identity.json (identity
@@ -271,7 +271,7 @@ CAPTURE_PHASE = "pre_dispatch_player_view.v1"
 PROJECT_ID = "godot_3d_avatar"
 SCENE_PATH = "res://scenes/Main.tscn"
 DRAGON_SCENE_PATH = "res://scenes/DragonAvatar3D.tscn"
-MAILBOX_PROJECT_ROOT = Path("/mnt/data-drive/godot_engain_3d_avatar")
+MAILBOX_PROJECT_ROOT = Path("/mnt/data-drive/Ob-Scene-EngAIn/godot_engain_3d_avatar")
 REQUEST_TEMP_PATTERN = re.compile(r"^\.engain_request\.(req_[0-9a-f]{32})\.tmp$")
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 SOURCE_UNAVAILABLE_REASONS = {
